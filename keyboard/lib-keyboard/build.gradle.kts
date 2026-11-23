@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.jetbrains.kotlin.compose)
-    `maven-publish`
 }
 
 android {
@@ -47,13 +46,6 @@ android {
         }
     }
 
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-            withJavadocJar()
-        }
-    }
-
 }
 
 kotlin {
@@ -86,19 +78,4 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
-
-
-}
-
-afterEvaluate {
-    publishing {
-        publications {
-            register("release", MavenPublication::class) {
-                from(components["release"])
-                groupId = LibrarySetting.GROUP_ID
-                artifactId = LibrarySetting.ARTIFACT_ID
-                version = ProjectSetting.PROJECT_VERSION_NAME
-            }
-        }
-    }
 }
