@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Placeholder keyboard glyph for UOAI Keyboard adaptive icon; replace with UOAI logo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,38h40c2.2,0 4,1.8 4,4v24c0,2.2 -1.8,4 -4,4H34c-2.2,0 -4,-1.8 -4,-4V42C30,39.8 31.8,38 34,38zM36,44v4h4v-4H36zM44,44v4h4v-4H44zM52,44v4h4v-4H52zM60,44v4h4v-4H60zM68,44v4h4v-4H68zM36,52v4h4v-4H36zM44,52v4h4v-4H44zM52,52v4h4v-4H52zM60,52v4h4v-4H60zM68,52v4h4v-4H68zM42,60v4h24v-4H42z" />
+</vector>

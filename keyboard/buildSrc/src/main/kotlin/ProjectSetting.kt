@@ -1,0 +1,58 @@
+/*
+ * Created by faisalamir on 19/09/21
+ * FrogoRecyclerView
+ * -----------------------------------------
+ * Name     : Muhammad Faisal Amir
+ * E-mail   : faisalamircs@gmail.com
+ * Github   : github.com/amirisback
+ * -----------------------------------------
+ * Copyright (C) 2021 FrogoBox Inc.
+ * All rights reserved
+ *
+ */
+
+object ProjectSetting {
+
+    const val NAME_APP = "UOAI Keyboard"
+    const val NAME_APP_DEBUG = "$NAME_APP Dev"
+
+    const val APP_DOMAIN = "com"
+    const val APP_PLAY_CONSOLE = "uoai"
+
+    // ---------------------------------------------------------------------------------------------
+
+    const val VERSION_MAJOR = 1
+    const val VERSION_MINOR = 2
+    const val VERSION_PATCH = 2
+
+    // ---------------------------------------------------------------------------------------------
+
+    const val PROJECT_MIN_SDK = 25
+    const val PROJECT_COMPILE_SDK = 37
+    const val PROJECT_TARGET_SDK = 36
+
+    // ---------------------------------------------------------------------------------------------
+
+    const val BASE_PACKAGE_NAME = "com.frogobox"
+
+    const val MODULE_APP = "appkeyboard"
+    const val MODULE_LIB_KEYBOARD = "libkeyboard"
+
+    val APP_NAME = NAME_APP.lowercase().replace(" ", "")
+
+    const val PROJECT_APP_ID = "com.uoai.keyboard"
+
+    const val PROJECT_NAME_SPACE_APP = "$BASE_PACKAGE_NAME.$MODULE_APP"
+    const val PROJECT_NAME_SPACE_LIB_FROGO_KEYBOARD = "$BASE_PACKAGE_NAME.$MODULE_LIB_KEYBOARD"
+
+    const val PROJECT_VERSION_CODE = (VERSION_MAJOR * 100) + (VERSION_MINOR * 10) + (VERSION_PATCH * 1)
+    const val PROJECT_VERSION_NAME = "$VERSION_MAJOR.$VERSION_MINOR.$VERSION_PATCH"
+
+    // ---------------------------------------------------------------------------------------------
+
+    val NAME_APK = NAME_APP.lowercase().replace(" ", "-")
+    val NAME_DB = NAME_APP.lowercase().replace(" ", "_")
+    val DB = "\"$NAME_DB.db\""
+    val PREF = "\"pref_$NAME_DB\""
+
+}

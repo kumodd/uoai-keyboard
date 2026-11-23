@@ -1,0 +1,16 @@
+# Signing & secrets
+signing/
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+
+# Build & IDE
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab

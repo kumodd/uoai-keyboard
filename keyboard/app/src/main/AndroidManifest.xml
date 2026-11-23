@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Loopback-only INTERNET permission required for localhost IPC with com.uoai.provider (127.0.0.1:8765) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Strip transitive network state and ad permissions -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <queries>
+        <package android:name="com.uoai.provider" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".MainApp"
+        android:allowBackup="true"
+        android:networkSecurityConfig="@xml/uoai_network_security_config"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ResearchNoActionBar"
+        tools:targetApi="tiramisu">
+
+        <activity
+            android:name=".ui.test.TestActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.autotext.AutoTextActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.autotext.AutoTextEditorActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.autotext.AutoTextDetailActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.templatetext.TemplateTextActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.toggle.ToggleActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.theme.ThemeActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.sound.SoundActivity"
+            android:exported="false" />
+
+        <activity android:name=".ui.language.KeyboardLanguageActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.main.MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.ResearchNoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".services.KeyboardIME"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/keys_config" />
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+        </service>
+
+    </application>
+
+</manifest>
