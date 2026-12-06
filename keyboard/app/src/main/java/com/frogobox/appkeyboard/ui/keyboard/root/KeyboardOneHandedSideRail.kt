@@ -62,7 +62,7 @@ fun KeyboardOneHandedSideRail(
                 // Swap side button (Arrow points to opposite direction)
                 SideRailButton(
                     icon = if (isDockedLeft) Icons.AutoMirrored.Filled.ArrowForward else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Pindah Sisi",
+                    contentDescription = "Switch Side",
                     onClick = onSwapSide
                 )
 
@@ -71,7 +71,7 @@ fun KeyboardOneHandedSideRail(
                 // Expand to full width button
                 SideRailButton(
                     icon = Icons.Default.AspectRatio,
-                    contentDescription = "Layar Penuh",
+                    contentDescription = "Full Width",
                     onClick = onRestoreFullWidth
                 )
 
@@ -80,7 +80,7 @@ fun KeyboardOneHandedSideRail(
                 // Toggle number row button
                 SideRailButton(
                     icon = Icons.Default.Numbers,
-                    contentDescription = "Toggle Baris Angka",
+                    contentDescription = "Toggle Number Row",
                     onClick = onToggleNumberRow
                 )
             }

@@ -44,6 +44,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.frogobox.appkeyboard.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -458,7 +460,7 @@ private fun EmptySearchState(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "Template tidak ditemukan",
+            text = stringResource(id = R.string.autotext_not_found),
             style = MaterialTheme.typography.titleMedium.copy(
                 fontWeight = FontWeight.Bold
             ),

@@ -46,9 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.frogobox.appkeyboard.R
@@ -59,9 +61,9 @@ import java.util.Locale
 
 enum class ClipboardCategoryFilter(val label: String) {
     ALL("All"),
-    PINNED("Disematkan"),
+    PINNED("Pinned"),
     TEXT("Text"),
-    NUMBER_CODE("Angka/Kode")
+    NUMBER_CODE("Numbers / Codes")
 }
 
 object ClipboardFilterHelper {
@@ -114,7 +116,8 @@ fun ClipboardKeyboardScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     isAlwaysShow: Boolean = false,
-    onToggleAlwaysShow: (() -> Unit)? = null
+    onToggleAlwaysShow: (() -> Unit)? = null,
+    panelHeight: Dp = 270.dp
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(ClipboardCategoryFilter.ALL) }
@@ -126,7 +129,7 @@ fun ClipboardKeyboardScreen(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(270.dp),
+            .height(panelHeight),
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -289,8 +292,13 @@ fun ClipboardKeyboardScreen(
                                     BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                                 }
                             ) {
+                                val localizedLabel = when (category) {
+                                    ClipboardCategoryFilter.PINNED -> stringResource(id = R.string.clipboard_filter_pinned)
+                                    ClipboardCategoryFilter.NUMBER_CODE -> stringResource(id = R.string.clipboard_filter_numbers)
+                                    else -> category.label
+                                }
                                 Text(
-                                    text = category.label,
+                                    text = localizedLabel,
                                     fontSize = 10.5.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) {
@@ -366,14 +374,19 @@ fun ClipboardKeyboardScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Tidak Ada Klip Ditemukan",
+                            text = stringResource(id = R.string.clipboard_no_clips_found),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        val filterLabel = when (selectedFilter) {
+                            ClipboardCategoryFilter.PINNED -> stringResource(id = R.string.clipboard_filter_pinned)
+                            ClipboardCategoryFilter.NUMBER_CODE -> stringResource(id = R.string.clipboard_filter_numbers)
+                            else -> selectedFilter.label
+                        }
                         Text(
-                            text = if (searchQuery.isNotBlank()) "No results for \"$searchQuery\" in ${selectedFilter.label}." else "No clips in ${selectedFilter.label}.",
+                            text = if (searchQuery.isNotBlank()) "No results for \"$searchQuery\" in $filterLabel." else "No clips in $filterLabel.",
                             fontSize = 10.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -392,7 +405,7 @@ fun ClipboardKeyboardScreen(
                     if (pinnedList.isNotEmpty()) {
                         item(key = "header_pinned") {
                             Text(
-                                text = "DISEMATKAN (${pinnedList.size})",
+                                text = stringResource(id = R.string.clipboard_section_pinned, pinnedList.size),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFD97706),
@@ -414,7 +427,7 @@ fun ClipboardKeyboardScreen(
                     if (unpinnedList.isNotEmpty()) {
                         item(key = "header_recent") {
                             Text(
-                                text = "TERBARU (${unpinnedList.size})",
+                                text = stringResource(id = R.string.clipboard_section_recent, unpinnedList.size),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -446,15 +459,14 @@ private fun ClipboardCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val timeFormatted = remember(item.timestamp) {
-        val now = System.currentTimeMillis()
-        val diff = now - item.timestamp
-        when {
-            diff < 60_000 -> "Just now"
-            diff < 3600_000 -> "${diff / 60_000} mnt lalu"
-            diff < 86400_000 -> "${diff / 3600_000} jam lalu"
-            else -> SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.timestamp))
-        }
+    val justNowLabel = stringResource(id = R.string.clipboard_time_just_now)
+    val now = System.currentTimeMillis()
+    val diff = now - item.timestamp
+    val timeFormatted = when {
+        diff < 60_000 -> justNowLabel
+        diff < 3600_000 -> stringResource(id = R.string.clipboard_time_min_ago, (diff / 60_000).toInt())
+        diff < 86400_000 -> stringResource(id = R.string.clipboard_time_hr_ago, (diff / 3600_000).toInt())
+        else -> SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.timestamp))
     }
 
     Card(
@@ -531,7 +543,7 @@ private fun ClipboardCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
-                        contentDescription = "Hapus Klip",
+                        contentDescription = stringResource(id = R.string.clipboard_delete_clip),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp)
                     )

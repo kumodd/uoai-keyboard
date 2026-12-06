@@ -61,6 +61,31 @@ sealed interface UoaiRegistrationResult {
     data class Denied(val code: String, val message: String) : UoaiRegistrationResult
 }
 
+data class UoaiAudioModel(
+    val id: String,
+    val name: String,
+    val engine: String,
+    val ready: Boolean,
+    val isGemmaAudio: Boolean
+)
+
+data class UoaiAudioStatus(
+    val gemma4AudioReady: Boolean,
+    val gemma4ModelId: String?,
+    val dedicatedAsrReady: Boolean,
+    val dedicatedAsrModelId: String?,
+    val preferredProvider: String?,
+    val queueDepth: Int,
+    val models: List<UoaiAudioModel>
+)
+
+data class UoaiTranscriptionResult(
+    val text: String,
+    val model: String,
+    val engine: String,
+    val language: String? = null
+)
+
 class UoaiApiException(
     val httpCode: Int,
     val errorCode: String,
@@ -87,6 +112,182 @@ class UoaiProviderClient @Inject constructor(
         private const val CONNECT_TIMEOUT_MS = 3_000
         private const val READ_TIMEOUT_HEALTH_MS = 5_000
         private const val READ_TIMEOUT_GENERATION_MS = 300_000
+        private const val READ_TIMEOUT_TRANSCRIPTION_MS = 120_000
+
+        /**
+         * Validates that an audio transcription output is actual transcribed speech rather than
+         * a blank string or a model refusal/capability disclaimer.
+         */
+        fun isReliableTranscription(rawText: String): Boolean {
+            val cleaned = sanitizeTranscriptionText(rawText)
+            if (cleaned.isBlank()) return false
+            val lower = cleaned.lowercase()
+            val refusalPatterns = listOf(
+                "i cannot hear",
+                "i can't hear",
+                "i don't have access to audio",
+                "i cannot process audio",
+                "no audio provided",
+                "please provide an audio",
+                "unable to transcribe",
+                "no speech detected",
+                "there is no speech",
+                "no audible speech",
+                "domain / vocabulary hint",
+                "domain/vocabulary hint",
+                "as an ai",
+                "i am an ai"
+            )
+            return refusalPatterns.none { lower.contains(it) }
+        }
+
+        /**
+         * Strips wrapper tags, language annotations (e.g. `[Hindi]`, `(in English)`),
+         * speaker/LLM prefixes, trailing meta-suffixes, and wrapping quotes emitted by
+         * multimodal LLM transcription so only direct spoken content remains.
+         */
+        fun sanitizeTranscriptionText(rawText: String): String {
+            var text = rawText.trim()
+            if (text.isEmpty()) return ""
+            text = text
+                .replace(Regex("<(thought|thinking)>.*?</\\1>\\s*", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+                .replace(Regex("<(thought|thinking)>.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+                // Remove bracketed/parenthesized audio, silence, or language tags like [Hindi], [English], [BLANK_AUDIO]
+                .replace(
+                    Regex(
+                        "\\[(silence|no speech|inaudible|background noise|noise|music|applause|laughter|laughing|blank_audio|audio|speech|hindi|english|hinglish|urdu|tamil|telugu|marathi|bengali|gujarati|punjabi|indonesian|spanish|french|german|arabic|unknown|foreign)\\]",
+                        RegexOption.IGNORE_CASE
+                    ),
+                    " "
+                )
+                .replace(
+                    Regex(
+                        "\\((silence|no speech|inaudible|background noise|noise|music|applause|laughter|blank_audio|in\\s+[a-z]+|hindi|english|hinglish|urdu|tamil|telugu|marathi|bengali|gujarati|punjabi|indonesian|spanish|french|german|arabic)\\)",
+                        RegexOption.IGNORE_CASE
+                    ),
+                    " "
+                )
+                .replace(Regex("\\bBLANK_AUDIO\\b", RegexOption.IGNORE_CASE), " ")
+                .trim()
+                // Strip leading LLM chatter / label prefixes
+                .replace(
+                    Regex(
+                        "^(sure[!.,]?\\s*)?(here\\s+(is|'s)\\s+the\\s+(exact\\s+)?(transcription|transcript|text|audio\\s+transcript)\\s*:\\s*)",
+                        RegexOption.IGNORE_CASE
+                    ),
+                    ""
+                )
+                .replace(
+                    Regex(
+                        "^(transcription|transcript|spoken\\s+text|audio|speaker\\s*\\d*|user|text|output|result|hinglish|hindi|english)\\s*:\\s*",
+                        RegexOption.IGNORE_CASE
+                    ),
+                    ""
+                )
+                // Strip trailing note/chatter suffixes
+                .replace(
+                    Regex(
+                        "\\s*(?:\\n+\\s*)?(note\\s*:.*|hope\\s+this\\s+helps[!.]*|let\\s+me\\s+know\\s+if\\s+you\\s+need\\s+anything\\s+else[!.]*)$",
+                        RegexOption.IGNORE_CASE
+                    ),
+                    ""
+                )
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+            // Strip matching outer quotation marks ("...", '...', “...”)
+            if (text.length >= 2) {
+                val first = text.first()
+                val last = text.last()
+                val wrapped = (first == '"' && last == '"' && text.count { it == '"' } == 2) ||
+                    (first == '\'' && last == '\'' && text.count { it == '\'' } == 2) ||
+                    (first == '“' && last == '”')
+                if (wrapped) {
+                    text = text.substring(1, text.length - 1).trim()
+                }
+            }
+            return text
+        }
+
+        /**
+         * Splits a 16-bit mono RIFF WAV payload into valid WAV slices strictly under [maxWavBytes]
+         * (default 58 KB < 64 KB Ktor multipart scan limit), preferring natural low-energy pause
+         * boundaries in the final ~400ms of each window and skipping completely silent chunks.
+         */
+        fun splitWavUnderByteLimit(
+            wavBytes: ByteArray,
+            maxWavBytes: Int = 58_000,
+            skipSilentChunks: Boolean = true
+        ): List<ByteArray> {
+            if (wavBytes.size <= maxWavBytes || wavBytes.size <= 44) return listOf(wavBytes)
+            val safeMaxPcm = ((maxWavBytes - 44).coerceAtLeast(3200) / 2) * 2
+            val searchWindowBytes = 12_800 // ~400ms lookback at 16kHz 16-bit mono
+            val frameBytes = 960 // 30ms window
+            val chunks = mutableListOf<ByteArray>()
+            var offset = 44
+            while (offset < wavBytes.size) {
+                val remaining = wavBytes.size - offset
+                val sliceLen = if (remaining <= safeMaxPcm) {
+                    (remaining / 2) * 2
+                } else {
+                    // Find quietest 30ms pause near the ceiling to avoid cutting mid-word
+                    val minSplit = (safeMaxPcm - searchWindowBytes).coerceAtLeast(safeMaxPcm / 2)
+                    var bestSplit = safeMaxPcm
+                    var lowestRms = Double.MAX_VALUE
+                    var probe = minSplit
+                    while (probe + frameBytes <= safeMaxPcm) {
+                        val rms = com.frogobox.appkeyboard.voice.PcmAudioRecorder.computeFrameRms(
+                            wavBytes,
+                            offset + probe,
+                            frameBytes
+                        )
+                        if (rms < lowestRms) {
+                            lowestRms = rms
+                            bestSplit = probe + frameBytes / 2
+                        }
+                        probe += frameBytes / 2
+                    }
+                    ((bestSplit / 2) * 2).coerceIn(3200, safeMaxPcm)
+                }
+                if (sliceLen < 1600 && chunks.isNotEmpty()) break
+
+                val slicePeakRms = if (skipSilentChunks) {
+                    var peak = 0.0
+                    var p = 0
+                    while (p < sliceLen) {
+                        val len = minOf(frameBytes, sliceLen - p)
+                        val r = com.frogobox.appkeyboard.voice.PcmAudioRecorder.computeFrameRms(
+                            wavBytes,
+                            offset + p,
+                            len
+                        )
+                        if (r > peak) peak = r
+                        p += frameBytes
+                    }
+                    peak
+                } else {
+                    Double.MAX_VALUE
+                }
+
+                if (!skipSilentChunks || slicePeakRms >= 150.0) {
+                    val slice = ByteArray(44 + sliceLen)
+                    System.arraycopy(wavBytes, 0, slice, 0, 44)
+                    System.arraycopy(wavBytes, offset, slice, 44, sliceLen)
+                    // Patch RIFF chunk size (offset 4) and data subchunk size (offset 40) little-endian
+                    val riffSize = 36 + sliceLen
+                    slice[4] = (riffSize and 0xFF).toByte()
+                    slice[5] = ((riffSize ushr 8) and 0xFF).toByte()
+                    slice[6] = ((riffSize ushr 16) and 0xFF).toByte()
+                    slice[7] = ((riffSize ushr 24) and 0xFF).toByte()
+                    slice[40] = (sliceLen and 0xFF).toByte()
+                    slice[41] = ((sliceLen ushr 8) and 0xFF).toByte()
+                    slice[42] = ((sliceLen ushr 16) and 0xFF).toByte()
+                    slice[43] = ((sliceLen ushr 24) and 0xFF).toByte()
+                    chunks.add(slice)
+                }
+                offset += sliceLen
+            }
+            return chunks
+        }
     }
 
     fun isProviderInstalled(): Boolean {
@@ -481,6 +682,294 @@ class UoaiProviderClient @Inject constructor(
             }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Queries `GET /v1/audio/status` and `GET /v1/audio/models` on `com.uoai.provider`
+     * to determine whether Gemma 4 native audio transcription or a dedicated local/external
+     * ASR model is ready. Returns null if provider is unreachable, unauthenticated, or lacks audio API.
+     */
+    suspend fun checkAudioStatus(): UoaiAudioStatus? = withContext(Dispatchers.IO) {
+        if (!isProviderInstalled()) return@withContext null
+        val token = tokenStore.getToken() ?: return@withContext null
+
+        val statusResp = try {
+            httpGet("$BASE_URL/audio/status", token = token, readTimeoutMs = READ_TIMEOUT_HEALTH_MS)
+        } catch (_: Exception) {
+            return@withContext null
+        }
+
+        if (statusResp.code == 401) {
+            tokenStore.clear()
+            return@withContext null
+        }
+        if (statusResp.code !in 200..299) {
+            return@withContext null
+        }
+
+        val statusJson = runCatching { JSONObject(statusResp.body) }.getOrNull() ?: return@withContext null
+        var gemma4Ready = statusJson.optBoolean("gemma4_audio_ready", false) ||
+            statusJson.optBoolean("gemma_audio_ready", false)
+        val preferredProvider = statusJson.optString("preferred_provider", "")
+            .ifBlank { statusJson.optString("active_provider", "") }
+            .ifBlank { null }
+        val queueDepth = statusJson.optInt("queue_depth", 0)
+        var gemma4ModelId: String? = statusJson.optString("gemma4_model_id", "")
+            .ifBlank { statusJson.optString("active_llm_model", "") }
+            .ifBlank { null }
+        var dedicatedReady = statusJson.optBoolean("asr_ready", false) ||
+            statusJson.optBoolean("whisper_ready", false) ||
+            statusJson.optBoolean("dedicated_asr_ready", false)
+        var dedicatedModelId: String? = statusJson.optString("active_asr_model", "")
+            .ifBlank { statusJson.optString("asr_model", "") }
+            .ifBlank { null }
+
+        val parsedModels = mutableListOf<UoaiAudioModel>()
+        runCatching {
+            val modelsResp = httpGet("$BASE_URL/audio/models", token = token, readTimeoutMs = READ_TIMEOUT_HEALTH_MS)
+            if (modelsResp.code in 200..299) {
+                val root = JSONObject(modelsResp.body)
+                val arr = root.optJSONArray("data") ?: root.optJSONArray("models")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id", "").ifBlank { obj.optString("model", "") }
+                        if (id.isBlank()) continue
+                        val name = obj.optString("name", id).ifBlank { id }
+                        val engine = obj.optString("engine", obj.optString("provider", "local"))
+                        val ready = obj.optBoolean("ready", false) ||
+                            obj.optBoolean("loaded", false) ||
+                            obj.optString("status", "").equals("ready", ignoreCase = true)
+                        val isGemma = id.contains("gemma", ignoreCase = true) ||
+                            name.contains("gemma", ignoreCase = true) ||
+                            engine.contains("gemma", ignoreCase = true) ||
+                            engine.contains("litert", ignoreCase = true)
+                        val model = UoaiAudioModel(
+                            id = id,
+                            name = name,
+                            engine = engine,
+                            ready = ready,
+                            isGemmaAudio = isGemma
+                        )
+                        parsedModels.add(model)
+                        if (isGemma && ready) {
+                            gemma4Ready = true
+                            if (gemma4ModelId == null) gemma4ModelId = id
+                        } else if (!isGemma && ready) {
+                            dedicatedReady = true
+                            if (dedicatedModelId == null) dedicatedModelId = id
+                        }
+                    }
+                }
+            }
+        }
+
+        android.util.Log.d(
+            "UoaiProviderClient",
+            "Audio status: gemma4Ready=$gemma4Ready($gemma4ModelId), dedicatedReady=$dedicatedReady($dedicatedModelId), models=${parsedModels.size}"
+        )
+
+        UoaiAudioStatus(
+            gemma4AudioReady = gemma4Ready,
+            gemma4ModelId = gemma4ModelId,
+            dedicatedAsrReady = dedicatedReady,
+            dedicatedAsrModelId = dedicatedModelId,
+            preferredProvider = preferredProvider,
+            queueDepth = queueDepth,
+            models = parsedModels
+        )
+    }
+
+    @Volatile
+    private var useChunkedMultipartUpload = false
+
+    /**
+     * Transcribes 16kHz mono PCM WAV audio via `POST /v1/audio/transcriptions` using
+     * multipart/form-data (`file`, `model`, optional `language`, optional `prompt`).
+     * Automatically chunks >58 KB payloads on pause boundaries when the provider enforces
+     * Ktor's 64 KB multipart part scan limit.
+     */
+    suspend fun transcribeAudioWav(
+        wavBytes: ByteArray,
+        model: String = DEFAULT_MODEL,
+        language: String? = null,
+        prompt: String? = null
+    ): UoaiTranscriptionResult = withContext(Dispatchers.IO) {
+        if (useChunkedMultipartUpload && wavBytes.size > 58_000) {
+            return@withContext transcribeWavInChunks(wavBytes, model, language, prompt)
+        }
+        try {
+            transcribeSingleWav(wavBytes, model, language, prompt)
+        } catch (e: UoaiApiException) {
+            val hitMultipartLimit = e.httpCode == 500 &&
+                (e.message.contains("65536", ignoreCase = true) || e.message.contains("Limit of", ignoreCase = true))
+            if (hitMultipartLimit && wavBytes.size > 58_000) {
+                useChunkedMultipartUpload = true
+                android.util.Log.w(
+                    "UoaiProviderClient",
+                    "Provider hit 64KB multipart limit for ${wavBytes.size}B WAV; switching to <=58KB pause-aligned chunks"
+                )
+                transcribeWavInChunks(wavBytes, model, language, prompt)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private suspend fun transcribeWavInChunks(
+        wavBytes: ByteArray,
+        model: String,
+        language: String?,
+        prompt: String?
+    ): UoaiTranscriptionResult {
+        val slices = splitWavUnderByteLimit(wavBytes, maxWavBytes = 58_000, skipSilentChunks = true)
+        if (slices.isEmpty()) {
+            return UoaiTranscriptionResult(text = "", model = model, engine = model, language = language)
+        }
+        val combined = StringBuilder()
+        var lastModel = model
+        var lastEngine = model
+        var lastLang: String? = language
+        for ((idx, slice) in slices.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val part = transcribeSingleWav(slice, model, language, prompt)
+            lastModel = part.model
+            lastEngine = part.engine
+            if (!part.language.isNullOrBlank()) lastLang = part.language
+            if (isReliableTranscription(part.text)) {
+                if (combined.isNotEmpty()) combined.append(' ')
+                combined.append(part.text)
+            }
+            android.util.Log.d(
+                "UoaiProviderClient",
+                "Chunk ${idx + 1}/${slices.size} transcribed len=${part.text.length}"
+            )
+        }
+        return UoaiTranscriptionResult(
+            text = sanitizeTranscriptionText(combined.toString()),
+            model = lastModel,
+            engine = lastEngine,
+            language = lastLang
+        )
+    }
+
+    private suspend fun transcribeSingleWav(
+        wavBytes: ByteArray,
+        model: String,
+        language: String?,
+        prompt: String?
+    ): UoaiTranscriptionResult {
+        val token = tokenStore.getToken()
+            ?: throw UoaiApiException(401, "missing_token", "Not registered with UOAI Provider.")
+
+        val boundary = "----UoaiAudioBoundary${System.currentTimeMillis()}"
+        val conn = (URL("$BASE_URL/audio/transcriptions").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_TRANSCRIPTION_MS
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            setRequestProperty("Accept", "application/json")
+        }
+
+        var requestId: String? = null
+        var finishedCleanly = false
+        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                runCatching { conn.disconnect() }
+            }
+        }
+
+        return try {
+            val fileHeader = buildString {
+                append("--$boundary\r\n")
+                append("Content-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\n")
+                append("Content-Type: audio/wav\r\n")
+                append("Content-Length: ${wavBytes.size}\r\n\r\n")
+            }
+
+            val payloadStream = java.io.ByteArrayOutputStream(wavBytes.size + 1024)
+            fun writeTextPartToBuf(name: String, value: String) {
+                val part = buildString {
+                    append("--$boundary\r\n")
+                    append("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                    append(value)
+                    append("\r\n")
+                }
+                payloadStream.write(part.toByteArray(Charsets.UTF_8))
+            }
+
+            writeTextPartToBuf("model", model.ifBlank { DEFAULT_MODEL })
+            if (!language.isNullOrBlank() && !language.equals("auto", ignoreCase = true)) {
+                writeTextPartToBuf("language", language)
+            }
+            if (!prompt.isNullOrBlank()) {
+                writeTextPartToBuf("prompt", prompt)
+            }
+            payloadStream.write(fileHeader.toByteArray(Charsets.UTF_8))
+            payloadStream.write(wavBytes)
+            payloadStream.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+
+            val bodyBytes = payloadStream.toByteArray()
+            conn.setFixedLengthStreamingMode(bodyBytes.size)
+            conn.outputStream.use { out ->
+                out.write(bodyBytes)
+                out.flush()
+            }
+
+            val code = conn.responseCode
+            requestId = conn.getHeaderField("X-Request-Id")
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+            android.util.Log.d(
+                "UoaiProviderClient",
+                "transcribeAudioWav HTTP $code bytes=${wavBytes.size} model=$model respLen=${body.length}"
+            )
+
+            if (code !in 200..299) {
+                if (code == 401) tokenStore.clear()
+                throw UoaiApiException(code, parseErrorCode(body), parseErrorMessage(body, code))
+            }
+
+            finishedCleanly = true
+            val parsedText = runCatching {
+                val json = JSONObject(body)
+                json.optString("text", "")
+                    .ifBlank { json.optString("transcript", "") }
+                    .ifBlank { json.optString("result", "") }
+                    .ifBlank {
+                        json.optJSONArray("choices")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("message")
+                            ?.optString("content", "")
+                            .orEmpty()
+                    }
+            }.getOrElse { body.trim() }
+
+            val jsonObj = runCatching { JSONObject(body) }.getOrNull()
+            val resolvedModel = jsonObj?.optString("model", "").takeIf { !it.isNullOrBlank() } ?: model
+            val resolvedEngine = jsonObj?.optString("engine", "")
+                ?.ifBlank { jsonObj.optString("provider", "") }
+                .takeIf { !it.isNullOrBlank() } ?: resolvedModel
+            val detectedLang = jsonObj?.optString("language", "").takeIf { !it.isNullOrBlank() }
+
+            UoaiTranscriptionResult(
+                text = sanitizeTranscriptionText(parsedText),
+                model = resolvedModel,
+                engine = resolvedEngine,
+                language = detectedLang
+            )
+        } finally {
+            cancelHandle.dispose()
+            runCatching { conn.disconnect() }
+            if (!finishedCleanly && !requestId.isNullOrBlank()) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    cancel(requestId)
+                }
+            }
         }
     }
 

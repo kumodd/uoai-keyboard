@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UOAI Keyboard</string>
+
+    <!-- Language Picker -->
+    <string name="language_active_badge">LAYOUT AKTIF</string>
+    <string name="language_default_input">Input Default</string>
+    <string name="language_count_format">%1$d bahasa</string>
+    <string name="language_found_format">%1$d ditemukan</string>
+    <string name="language_apply_layout">Terapkan Layout</string>
+
+    <!-- Text Edit Panel -->
+    <string name="text_edit_cut">Potong</string>
+    <string name="text_edit_line_start">↖ Awal Kalimat</string>
+    <string name="text_edit_line_end">↘ Akhir Kalimat</string>
+    <string name="text_edit_redo">↪ Ulang</string>
+
+    <!-- Clipboard Panel -->
+    <string name="clipboard_filter_pinned">Disematkan</string>
+    <string name="clipboard_filter_numbers">Angka/Kode</string>
+    <string name="clipboard_no_clips_found">Tidak Ada Klip Ditemukan</string>
+    <string name="clipboard_section_pinned">DISEMATKAN (%1$d)</string>
+    <string name="clipboard_section_recent">TERBARU (%1$d)</string>
+    <string name="clipboard_delete_clip">Hapus Klip</string>
+    <string name="clipboard_time_just_now">Baru saja</string>
+    <string name="clipboard_time_min_ago">%1$d mnt lalu</string>
+    <string name="clipboard_time_hr_ago">%1$d jam lalu</string>
+
+    <!-- Templates, AutoText, Theme & Privacy -->
+    <string name="incognito_banner_desc">Mode Pribadi (Incognito)</string>
+    <string name="template_not_found_query">Tidak ditemukan template dengan kata kunci \"%1$s\"</string>
+    <string name="template_delete_confirm">Template ini akan dihapus secara permanen:\n\n\"%1$s\"</string>
+    <string name="template_updated">Template berhasil diperbarui</string>
+    <string name="template_deleted">Template berhasil dihapus</string>
+    <string name="autotext_not_found">Template tidak ditemukan</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_apply">Terapkan</string>
+    <string name="action_apply_now">Terapkan Sekarang</string>
+</resources>

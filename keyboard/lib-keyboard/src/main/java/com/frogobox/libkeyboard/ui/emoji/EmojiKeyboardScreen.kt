@@ -1,6 +1,8 @@
 package com.frogobox.libkeyboard.ui.emoji
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,12 +47,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.emoji2.text.EmojiCompat
@@ -72,8 +78,14 @@ val EmojiCategoryType.displayName: String
         EmojiCategoryType.TRAVEL_PLACES -> "Travel & Places"
     }
 
+enum class MediaPanelTab(val label: String) {
+    EMOJI("Emoji"),
+    GIF("GIF"),
+    STICKER("Stickers")
+}
+
 /**
- * Modern Jetpack Compose Screen for browsing and selecting emojis with real-time bilingual search.
+ * Modern Jetpack Compose Screen for browsing emojis, GIFs, and stickers with search and rich-content support.
  */
 @Composable
 fun EmojiKeyboardScreen(
@@ -86,8 +98,15 @@ fun EmojiKeyboardScreen(
     modifier: Modifier = Modifier,
     lazyGridState: LazyGridState = rememberLazyGridState(),
     isLoading: Boolean = false,
-    onDeleteClicked: () -> Unit = {}
+    onDeleteClicked: () -> Unit = {},
+    panelHeight: Dp = 260.dp,
+    gifItems: List<RichMediaAsset> = BundledRichMediaCatalog.gifs,
+    stickerItems: List<RichMediaAsset> = BundledRichMediaCatalog.stickers,
+    acceptsGif: Boolean = false,
+    acceptsSticker: Boolean = false,
+    onRichMediaClicked: (RichMediaAsset) -> Unit = {}
 ) {
+    var activeTab by remember { mutableStateOf(MediaPanelTab.EMOJI) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
 
@@ -103,17 +122,28 @@ fun EmojiKeyboardScreen(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(260.dp),
+            .height(panelHeight),
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header Toolbar with Toggleable Search Bar
+            // Header Toolbar with Media Tabs & Toggleable Search Bar
             EmojiHeaderToolbar(
                 selectedCategory = selectedCategory,
+                activeTab = activeTab,
+                onTabSelected = { tab ->
+                    activeTab = tab
+                    if (tab != MediaPanelTab.EMOJI) {
+                        isSearchActive = false
+                        searchQuery = ""
+                    }
+                },
                 isSearchActive = isSearchActive,
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 onToggleSearch = {
+                    if (activeTab != MediaPanelTab.EMOJI) {
+                        activeTab = MediaPanelTab.EMOJI
+                    }
                     isSearchActive = !isSearchActive
                     if (!isSearchActive) searchQuery = ""
                 },
@@ -134,91 +164,182 @@ fun EmojiKeyboardScreen(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
             )
 
-            // Emoji Grid or Loading / Empty Search State
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp
-                    )
-                } else if (displayedEmojis.isEmpty()) {
-                    Text(
-                        text = if (isSearchActive && searchQuery.isNotBlank()) {
-                            "Emoji tidak ditemukan untuk \"$searchQuery\""
-                        } else {
-                            "No emojis found"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 42.dp),
-                        state = lazyGridState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            if (activeTab == MediaPanelTab.EMOJI) {
+                // Emoji Grid or Loading / Empty Search State
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(36.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            strokeWidth = 3.dp
+                        )
+                    } else if (displayedEmojis.isEmpty()) {
+                        Text(
+                            text = if (isSearchActive && searchQuery.isNotBlank()) {
+                                stringResource(id = R.string.emoji_not_found_query, searchQuery)
+                            } else {
+                                "No emojis found"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 42.dp),
+                            state = lazyGridState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            items(displayedEmojis, key = { it }) { emoji ->
+                                EmojiGridItem(
+                                    emoji = emoji,
+                                    onClick = { onEmojiClicked(emoji) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                )
+
+                // Category Selector Bar (or Search Result Count Pill)
+                if (isSearchActive && searchQuery.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                     ) {
-                        items(displayedEmojis, key = { it }) { emoji ->
-                            EmojiGridItem(
-                                emoji = emoji,
-                                onClick = { onEmojiClicked(emoji) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.emoji_found_count, displayedEmojis.size),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Bilingual ID/EN",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    EmojiCategoryBar(
+                        selectedCategory = selectedCategory,
+                        categories = categories,
+                        onCategorySelected = { cat ->
+                            isSearchActive = false
+                            searchQuery = ""
+                            onCategorySelected(cat)
+                        }
+                    )
+                }
+            } else {
+                val assets = if (activeTab == MediaPanelTab.GIF) gifItems else stickerItems
+                val isSupported = if (activeTab == MediaPanelTab.GIF) acceptsGif else acceptsSticker
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (!isSupported) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Field does not advertise ${if (activeTab == MediaPanelTab.GIF) "GIF" else "Sticker"} support — tapping copies URI fallback",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 84.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(assets, key = { it.id }) { asset ->
+                            RichMediaGridItem(
+                                asset = asset,
+                                onClick = { onRichMediaClicked(asset) }
                             )
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-            )
-
-            // Category Selector Bar (or Search Result Count Pill)
-            if (isSearchActive && searchQuery.isNotBlank()) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "${displayedEmojis.size} emoji ditemukan",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Bilingual ID/EN",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+@Composable
+private fun RichMediaGridItem(
+    asset: RichMediaAsset,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val bitmap = remember(asset.assetPath) {
+        runCatching {
+            context.assets.open(asset.assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+    Surface(
+        modifier = Modifier
+            .height(78.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = asset.label,
+                        modifier = Modifier.size(44.dp),
+                        contentScale = ContentScale.Fit
+                    )
                 }
-            } else {
-                EmojiCategoryBar(
-                    selectedCategory = selectedCategory,
-                    categories = categories,
-                    onCategorySelected = { cat ->
-                        isSearchActive = false
-                        searchQuery = ""
-                        onCategorySelected(cat)
-                    }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (asset.kind == RichMediaKind.GIF) "${asset.label} · GIF" else asset.label,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -230,6 +351,8 @@ fun EmojiHeaderToolbar(
     selectedCategory: EmojiCategoryType,
     onBackClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    activeTab: MediaPanelTab = MediaPanelTab.EMOJI,
+    onTabSelected: (MediaPanelTab) -> Unit = {},
     isSearchActive: Boolean = false,
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
@@ -317,27 +440,39 @@ fun EmojiHeaderToolbar(
                 }
             }
         } else {
-            Column(
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 4.dp)
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(id = R.string.emojis),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = selectedCategory.displayName,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                MediaPanelTab.entries.forEach { tab ->
+                    val isSelected = tab == activeTab
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onTabSelected(tab) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        }
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
 
             IconButton(

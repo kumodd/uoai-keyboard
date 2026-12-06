@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Keyboard xmlns:app="http://schemas.android.com/apk/res-auto">
+    <Row>
+        <Key app:keyEdgeFlags="left" app:keyLabel="ੌ" app:popupCharacters="ਔ੧1" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੧" />
+        <Key app:keyLabel="ੈ" app:popupCharacters="ਐ੨2" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੨" />
+        <Key app:keyLabel="ਾ" app:popupCharacters="ਆ੩3" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੩" />
+        <Key app:keyLabel="ੀ" app:popupCharacters="ਈ੪4" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੪" />
+        <Key app:keyLabel="ੂ" app:popupCharacters="ਊ੫5" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੫" />
+        <Key app:keyLabel="ਬ" app:popupCharacters="ਭ੬6" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੬" />
+        <Key app:keyLabel="ਹ" app:popupCharacters="ਙ੭7" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੭" />
+        <Key app:keyLabel="ਗ" app:popupCharacters="ਘਗ਼੮8" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੮" />
+        <Key app:keyLabel="ਦ" app:popupCharacters="ਧ੯9" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੯" />
+        <Key app:keyEdgeFlags="right" app:keyLabel="ਜ" app:popupCharacters="ਝਜ਼੦0" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="੦" />
+    </Row>
+    <Row app:keyWidth="9.091%p">
+        <Key app:keyEdgeFlags="left" app:keyLabel="ੋ" app:popupCharacters="ਓ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ੇ" app:popupCharacters="ਏ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="੍" app:popupCharacters="ਅ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਿ" app:popupCharacters="ਇ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ੁ" app:popupCharacters="ਉ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਪ" app:popupCharacters="ਫਫ਼" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਰ" app:popupCharacters="ੜ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਕ" app:popupCharacters="ਖਖ਼" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਤ" app:popupCharacters="ਥ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਚ" app:popupCharacters="ਛ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyEdgeFlags="right" app:keyLabel="ਟ" app:popupCharacters="ਠ" app:popupKeyboard="@xml/keys_popup_template" />
+    </Row>
+    <Row app:keyWidth="8.5%p">
+        <Key app:keyEdgeFlags="left" app:keyLabel="ੰ" app:popupCharacters="ੱਂ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ੱ" app:popupCharacters="ੰਂ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਮ" />
+        <Key app:keyLabel="ਨ" app:popupCharacters="ਣਞ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਵ" />
+        <Key app:keyLabel="ਲ" app:popupCharacters="ਲ਼" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਸ" app:popupCharacters="ਸ਼" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="ਯ" />
+        <Key app:keyLabel="ਡ" app:popupCharacters="ਢੜ" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:keyLabel="।" app:popupCharacters="॥?" app:popupKeyboard="@xml/keys_popup_template" />
+        <Key app:code="-5" app:isRepeatable="true" app:keyEdgeFlags="right" app:keyIcon="@drawable/ic_keyboard_backspace" app:keyWidth="15%p" />
+    </Row>
+    <Row>
+        <Key app:code="-2" app:keyEdgeFlags="left" app:keyLabel="123" app:keyWidth="15%p" />
+        <Key app:keyLabel="," app:keyWidth="10%p" />
+        <Key app:code="-6" app:keyIcon="@drawable/ic_keyboard_emoji_emotions" app:keyWidth="10%p" />
+        <Key app:code="32" app:isRepeatable="true" app:keyWidth="40%p" />
+        <Key app:keyLabel="।" app:popupCharacters=".?!" app:popupKeyboard="@xml/keys_popup_template" app:keyWidth="10%p" />
+        <Key app:code="-4" app:keyEdgeFlags="right" app:keyIcon="@drawable/ic_keyboard_enter" app:keyWidth="15%p" />
+    </Row>
+</Keyboard>

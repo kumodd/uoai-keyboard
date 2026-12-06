@@ -2,10 +2,12 @@ package com.frogobox.libkeyboard.ui.main
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.content.res.TypedArray
 import android.content.res.XmlResourceParser
 import android.graphics.drawable.Drawable
+import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
 import android.util.Xml
@@ -201,6 +203,12 @@ class ItemMainKeyboard {
         /** Popup characters showing after long pressing the key  */
         var popupCharacters: CharSequence? = null
 
+        /** Optional multi-character popup tokens (e.g., ".com", ".org") */
+        var popupTokens: List<String>? = null
+
+        /** Whether this key is active/tappable */
+        var enabled: Boolean = true
+
         /**
          * Flags that specify the anchoring to edges of the keyboard for detecting touch events that are just out of the boundary of the key.
          * This is a bit mask of [ItemMainKeyboard.EDGE_LEFT], [ItemMainKeyboard.EDGE_RIGHT].
@@ -255,7 +263,7 @@ class ItemMainKeyboard {
             label = a.getText(R.styleable.FrogoKeyboard_Key_keyLabel) ?: ""
             topSmallNumber = a.getString(R.styleable.FrogoKeyboard_Key_topSmallNumber) ?: ""
 
-            if (label.isNotEmpty() && code != KEYCODE_MODE_CHANGE && code != KEYCODE_SHIFT) {
+            if (code == 0 && label.length == 1) {
                 code = label[0].code
             }
             a.recycle()
@@ -330,32 +338,56 @@ class ItemMainKeyboard {
         layoutTemplateResId: Int,
         characters: CharSequence,
         keyWidth: Int,
+    ) : this(
+        context = context,
+        layoutTemplateResId = layoutTemplateResId,
+        tokens = characters.map { it.toString() },
+        keyWidth = keyWidth
+    )
+
+    /**
+     * Creates a blank keyboard from the given resource file and populates it with the specified string tokens.
+     */
+    constructor(
+        context: Context,
+        layoutTemplateResId: Int,
+        tokens: List<String>,
+        keyWidth: Int,
     ) :
             this(context, layoutTemplateResId, 0) {
         var x = 0
         var y = 0
         var column = 0
         mMinWidth = 0
-        val row = Row(this)
+        val effectiveKeyWidth = if (tokens.any { it.length > 1 }) {
+            kotlin.math.max(keyWidth, (mDisplayWidth * 0.16f).roundToInt())
+        } else {
+            keyWidth
+        }
+        var row = Row(this)
         row.defaultHeight = mDefaultHeight
-        row.defaultWidth = keyWidth
+        row.defaultWidth = effectiveKeyWidth
         row.defaultHorizontalGap = mDefaultHorizontalGap
         mKeyboardHeightMultiplier = getKeyboardHeightMultiplier()
 
-        characters.forEachIndexed { _, character ->
-            val key = Key(row)
+        tokens.forEach { token ->
             if (column >= MAX_KEYS_PER_MINI_ROW) {
                 column = 0
                 x = 0
                 y += mDefaultHeight
                 mRows.add(row)
-                row.mKeys.clear()
+                row = Row(this).apply {
+                    defaultHeight = mDefaultHeight
+                    defaultWidth = effectiveKeyWidth
+                    defaultHorizontalGap = mDefaultHorizontalGap
+                }
             }
 
+            val key = Key(row)
             key.x = x
             key.y = y
-            key.label = character.toString()
-            key.code = character.code
+            key.label = token
+            key.code = if (token.length == 1) token[0].code else 0
             column++
             x += key.width + key.gap
             mKeys.add(key)
@@ -366,6 +398,70 @@ class ItemMainKeyboard {
         }
         mHeight = y + mDefaultHeight
         mRows.add(row)
+    }
+
+    /**
+     * Adapts numeric / email / URI auxiliary keys to match the active EditorInfo inputType flags and variations.
+     */
+    fun configureForInputType(inputType: Int) {
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+
+        when (inputClass) {
+            InputType.TYPE_CLASS_NUMBER -> {
+                val isSigned = (inputType and InputType.TYPE_NUMBER_FLAG_SIGNED) != 0
+                val isDecimal = (inputType and InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0
+                mKeys.forEach { key ->
+                    when (key.code) {
+                        '-'.code, '+'.code -> {
+                            key.enabled = isSigned
+                            if (!isSigned) {
+                                key.label = ""
+                            }
+                        }
+                        '.'.code -> {
+                            key.enabled = isDecimal
+                            if (!isDecimal) {
+                                key.label = ""
+                            }
+                        }
+                    }
+                }
+            }
+            InputType.TYPE_CLASS_TEXT -> {
+                when (variation) {
+                    InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                    InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> {
+                        mKeys.firstOrNull { it.code == KEYCODE_EMOJI }?.let { key ->
+                            key.code = '@'.code
+                            key.label = "@"
+                            key.icon = null
+                            key.popupResId = 0
+                            key.popupCharacters = null
+                            key.popupTokens = null
+                        }
+                        mKeys.firstOrNull { it.code == '.'.code }?.let { dotKey ->
+                            dotKey.popupResId = R.xml.keys_popup_template
+                            dotKey.popupTokens = listOf(".com", ".org", ".net", ".edu", ".io")
+                        }
+                    }
+                    InputType.TYPE_TEXT_VARIATION_URI -> {
+                        mKeys.firstOrNull { it.code == KEYCODE_EMOJI }?.let { key ->
+                            key.code = '/'.code
+                            key.label = "/"
+                            key.icon = null
+                            key.popupResId = R.xml.keys_popup_template
+                            key.popupCharacters = ":?=&"
+                            key.popupTokens = null
+                        }
+                        mKeys.firstOrNull { it.code == '.'.code }?.let { dotKey ->
+                            dotKey.popupResId = R.xml.keys_popup_template
+                            dotKey.popupTokens = listOf(".com", ".org", ".net", ".dev", ".io")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun setShifted(shiftState: Int): Boolean {
@@ -420,6 +516,7 @@ class ItemMainKeyboard {
                                 val enterResourceId = when (mEnterKeyType) {
                                     EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_keyboard_search
                                     EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_GO -> R.drawable.ic_keyboard_arrow_right
+                                    EditorInfo.IME_ACTION_PREVIOUS -> R.drawable.ic_keyboard_arrow_left
                                     EditorInfo.IME_ACTION_SEND -> R.drawable.ic_keyboard_send
                                     EditorInfo.IME_ACTION_DONE -> R.drawable.ic_keyboard_done
                                     else -> R.drawable.ic_keyboard_enter
@@ -454,6 +551,22 @@ class ItemMainKeyboard {
             Log.e(TAG, "Error loading keyboard XML", e)
         }
         mHeight = y
+        // Keep landscape height compact (~<= 30% of display height for key area, so total IME <= 50%)
+        val dm = context.resources.displayMetrics
+        if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && dm.heightPixels > 0) {
+            val maxGridHeightPx = (dm.heightPixels * 0.30f).roundToInt()
+            if (mHeight > maxGridHeightPx && mHeight > 0) {
+                val scale = maxGridHeightPx.toFloat() / mHeight.toFloat()
+                mKeys.forEach { k ->
+                    k.y = (k.y * scale).roundToInt()
+                    k.height = (k.height * scale).roundToInt()
+                }
+                mRows.forEach { r ->
+                    r.defaultHeight = (r.defaultHeight * scale).roundToInt()
+                }
+                mHeight = maxGridHeightPx
+            }
+        }
     }
 
     private fun parseKeyboardAttributes(res: Resources, parser: XmlResourceParser) {

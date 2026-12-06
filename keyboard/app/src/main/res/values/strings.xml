@@ -1,4 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">UOAI Keyboard</string>
+
+    <!-- Language Picker -->
+    <string name="language_active_badge">ACTIVE LAYOUT</string>
+    <string name="language_default_input">Default Input</string>
+    <string name="language_count_format">%1$d languages</string>
+    <string name="language_found_format">%1$d found</string>
+    <string name="language_apply_layout">Apply Layout</string>
+
+    <!-- Text Edit Panel -->
+    <string name="text_edit_cut">Cut</string>
+    <string name="text_edit_line_start">↖ Line Start</string>
+    <string name="text_edit_line_end">↘ Line End</string>
+    <string name="text_edit_redo">↪ Redo</string>
+
+    <!-- Clipboard Panel -->
+    <string name="clipboard_filter_pinned">Pinned</string>
+    <string name="clipboard_filter_numbers">Numbers / Codes</string>
+    <string name="clipboard_no_clips_found">No Clips Found</string>
+    <string name="clipboard_section_pinned">PINNED (%1$d)</string>
+    <string name="clipboard_section_recent">RECENT (%1$d)</string>
+    <string name="clipboard_delete_clip">Delete Clip</string>
+    <string name="clipboard_time_just_now">Just now</string>
+    <string name="clipboard_time_min_ago">%1$d min ago</string>
+    <string name="clipboard_time_hr_ago">%1$d hr ago</string>
+
+    <!-- Templates, AutoText, Theme & Privacy -->
+    <string name="incognito_banner_desc">Private Mode (Incognito)</string>
+    <string name="template_not_found_query">No templates found matching \"%1$s\"</string>
+    <string name="template_delete_confirm">This template will be permanently deleted:\n\n\"%1$s\"</string>
+    <string name="template_updated">Template updated</string>
+    <string name="template_deleted">Template deleted</string>
+    <string name="autotext_not_found">No templates found</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_apply">Apply</string>
+    <string name="action_apply_now">Apply Now</string>
+
+    <!-- Floating Voice Assistant Accessibility Field Detection -->
+    <string name="accessibility_voice_target_label">UOAI Voice Field Detection</string>
+    <string name="accessibility_voice_target_description">Detects editable text fields across apps and browsers so the floating AI voice typing button appears automatically and inserts enhanced text at your cursor.</string>
 </resources>

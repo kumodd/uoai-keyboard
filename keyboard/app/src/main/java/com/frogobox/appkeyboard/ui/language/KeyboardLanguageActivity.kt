@@ -18,9 +18,11 @@ class KeyboardLanguageActivity : BaseComposeActivity() {
 
     private var languageList by mutableStateOf<List<KeyboardLanguage>>(emptyList())
     private var activeLanguageXml by mutableIntStateOf(0)
+    private var defaultWrittenLanguage by mutableStateOf(com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO)
 
     override fun onCreateExt(savedInstanceState: Bundle?) {
         super.onCreateExt(savedInstanceState)
+        defaultWrittenLanguage = viewModel.getDefaultWrittenLanguage()
         viewModel.keyboardLanguage.observe(this) {
             languageList = it
             val active = it.firstOrNull { lang -> viewModel.checkKeyboardType(lang.xml) }
@@ -34,6 +36,12 @@ class KeyboardLanguageActivity : BaseComposeActivity() {
         KeyboardLanguageScreen(
             languageList = languageList,
             activeLanguageXml = activeLanguageXml,
+            defaultWrittenLanguage = defaultWrittenLanguage,
+            onSelectDefaultWrittenLanguage = { lang ->
+                defaultWrittenLanguage = lang
+                viewModel.setDefaultWrittenLanguage(lang)
+                showToast("Default written language: ${lang.shortLabel}")
+            },
             checkIsSelected = { xml -> xml == activeLanguageXml },
             onApplyLanguage = { language ->
                 viewModel.setKeyboard(language.xml) {

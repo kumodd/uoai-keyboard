@@ -137,6 +137,8 @@ class MainKeyboard @JvmOverloads constructor(
     private var mIsSlidingSpace = false
     private var mDeleteStartX = 0
     private var mIsSlidingDelete = false
+    private var mLongPressX = 0f
+    private var mLongPressY = 0f
 
     // Gesture Glide Typing & Swipe Shortcuts
     var isGestureTypingEnabled: Boolean = true
@@ -379,7 +381,7 @@ class MainKeyboard @JvmOverloads constructor(
                             sendMessageDelayed(repeat, REPEAT_INTERVAL.toLong())
                         }
 
-                        MSG_LONGPRESS -> openPopupIfRequired(msg.obj as MotionEvent)
+                        MSG_LONGPRESS -> openPopupIfRequired()
                     }
                 }
             }
@@ -424,6 +426,8 @@ class MainKeyboard @JvmOverloads constructor(
      * Attaches a keyboard to this view. The keyboard can be switched at any time and the view will re-layout itself to accommodate the keyboard.
      * @param keyboard the keyboard to display in this view
      */
+    fun getKeyboard(): ItemMainKeyboard? = mKeyboard
+
     fun setKeyboard(keyboard: ItemMainKeyboard) {
         if (mKeyboard != null) {
             showPreview(NOT_A_KEY)
@@ -491,11 +495,23 @@ class MainKeyboard @JvmOverloads constructor(
     private fun adjustCase(label: CharSequence): CharSequence? {
         val kb = mKeyboard ?: return label
         var newLabel: CharSequence? = label
-        if (!newLabel.isNullOrEmpty() && kb.mShiftState > SHIFT_OFF && newLabel.length < 3 && Character.isLowerCase(
-                newLabel[0]
-            )
-        ) {
-            newLabel = newLabel.toString().uppercase(Locale.getDefault())
+        if (!newLabel.isNullOrEmpty() && kb.mShiftState > SHIFT_OFF && newLabel.length < 3) {
+            val ch = newLabel[0]
+            val koreanShifted = when (ch) {
+                'ㅂ' -> "ㅃ"
+                'ㅈ' -> "ㅉ"
+                'ㄷ' -> "ㄸ"
+                'ㄱ' -> "ㄲ"
+                'ㅅ' -> "ㅆ"
+                'ㅐ' -> "ㅒ"
+                'ㅔ' -> "ㅖ"
+                else -> null
+            }
+            if (koreanShifted != null) {
+                newLabel = koreanShifted
+            } else if (Character.isLowerCase(ch)) {
+                newLabel = newLabel.toString().uppercase(Locale.getDefault())
+            }
         }
         return newLabel
     }
@@ -627,6 +643,19 @@ class MainKeyboard @JvmOverloads constructor(
             for (i in 0 until keyCount) {
                 val key = keys[i]
                 val code = key.code
+                if (!key.enabled) {
+                    val disabledBounds = defaultBg.bounds
+                    if (key.width != disabledBounds.right || key.height != disabledBounds.bottom) {
+                        defaultBg.setBounds(0, 0, key.width, key.height)
+                    }
+                    defaultBg.state = intArrayOf()
+                    defaultBg.alpha = 55
+                    canvas.translate(key.x.toFloat(), key.y.toFloat())
+                    defaultBg.draw(canvas)
+                    defaultBg.alpha = 255
+                    canvas.translate(-key.x.toFloat(), -key.y.toFloat())
+                    continue
+                }
                 val keyBackground = when (code) {
                     KEYCODE_SHIFT,
                     KEYCODE_DELETE,
@@ -644,7 +673,7 @@ class MainKeyboard @JvmOverloads constructor(
 
                 // Switch the character to uppercase if shift is pressed
                 val displayLabel = if (code == KEYCODE_SPACE && mIsSlidingSpace) {
-                    "‹ KURSOR TRACKPAD ›"
+                    "‹ CURSOR TRACKPAD ›"
                 } else {
                     adjustCase(key.label)?.toString()
                 }
@@ -663,9 +692,9 @@ class MainKeyboard @JvmOverloads constructor(
                 canvas.translate(key.x.toFloat(), key.y.toFloat())
                 keyBackground.draw(canvas)
 
-                if (code == KEYCODE_SPACE && mIsSlidingSpace) {
+                if ((code == KEYCODE_SPACE && mIsSlidingSpace) || key.focused) {
                     val highlightPaint = Paint().apply {
-                        color = (if (mActionTextColor != 0) mActionTextColor else mTextColor).adjustAlpha(0.20f)
+                        color = (if (mActionTextColor != 0) mActionTextColor else mTextColor).adjustAlpha(if (key.focused) 0.28f else 0.20f)
                         style = Paint.Style.FILL
                     }
                     val cornerRadius = key.height * 0.18f
@@ -674,7 +703,7 @@ class MainKeyboard @JvmOverloads constructor(
                 }
 
                 if (displayLabel?.isNotEmpty() == true) {
-                    // For characters, use large font. For labels like "Done" or "‹ KURSOR TRACKPAD ›", use small font.
+                    // For characters, use large font. For labels like "Done" or "‹ CURSOR TRACKPAD ›", use small font.
                     if (displayLabel.length > 1) {
                         paint.textSize = if (code == KEYCODE_SPACE && mIsSlidingSpace) {
                             (mLabelTextSize * 0.85f)
@@ -682,6 +711,11 @@ class MainKeyboard @JvmOverloads constructor(
                             mLabelTextSize.toFloat()
                         }
                         paint.typeface = Typeface.DEFAULT_BOLD
+                        val measured = paint.measureText(displayLabel)
+                        val maxWidth = key.width * 0.88f
+                        if (measured > maxWidth && maxWidth > 0f) {
+                            paint.textSize = paint.textSize * (maxWidth / measured)
+                        }
                     } else {
                         paint.textSize = mKeyTextSize.toFloat()
                         paint.typeface = Typeface.DEFAULT
@@ -752,17 +786,22 @@ class MainKeyboard @JvmOverloads constructor(
         val scaleX = if (kb != null && kb.mMinWidth > 0 && width > 0) width.toFloat() / kb.mMinWidth.toFloat() else 1.0f
         val adjustedX = if (scaleX > 0f && scaleX != 1.0f) (x / scaleX).toInt() else x
         return mKeys.indexOfFirst {
-            it.isInside(adjustedX, y)
+            it.enabled && it.isInside(adjustedX, y)
         }
     }
 
     private fun detectAndSendKey(index: Int, x: Int, y: Int, eventTime: Long) {
         if (index != NOT_A_KEY && index < mKeys.size) {
             val key = mKeys[index]
+            if (!key.enabled) return
             getPressedKeyIndex(x, y)
             vibrateIfNeeded()
             playSoundIfNeeded()
-            mOnKeyboardActionListener?.onKey(key.code)
+            if (key.code != 0) {
+                mOnKeyboardActionListener?.onKey(key.code)
+            } else if (key.label.isNotEmpty()) {
+                mOnKeyboardActionListener?.onText(key.label.toString())
+            }
             mLastTapTime = eventTime
         }
     }
@@ -976,14 +1015,14 @@ class MainKeyboard @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun openPopupIfRequired(me: MotionEvent): Boolean {
+    private fun openPopupIfRequired(): Boolean {
         return try {
             if (mCurrentKey < 0 || mCurrentKey >= mKeys.size) {
                 return false
             }
 
             val popupKey = mKeys[mCurrentKey]
-            val result = onLongPress(popupKey, me)
+            val result = onLongPress(popupKey, mLongPressX, mLongPressY)
             if (result) {
                 mAbortKey = true
                 showPreview(NOT_A_KEY)
@@ -1002,9 +1041,12 @@ class MainKeyboard @JvmOverloads constructor(
      * @return true if the long press is handled, false otherwise. Subclasses should call the method on the base class if the subclass doesn't wish to
      * handle the call.
      */
-    private fun onLongPress(popupKey: ItemMainKeyboard.Key, me: MotionEvent): Boolean {
+    private fun onLongPress(popupKey: ItemMainKeyboard.Key, downX: Float, downY: Float): Boolean {
         val popupKeyboardId = popupKey.popupResId
-        if (popupKeyboardId != 0) {
+        val tokens = popupKey.popupTokens
+            ?: popupKey.popupCharacters?.map { it.toString() }
+            ?: emptyList()
+        if (popupKeyboardId != 0 && tokens.isNotEmpty()) {
             mMiniKeyboardContainer = mMiniKeyboardCache[popupKey]
             if (mMiniKeyboardContainer == null) {
                 val miniKeyboard = createMiniKeyboard()
@@ -1035,58 +1077,64 @@ class MainKeyboard @JvmOverloads constructor(
 
                     override fun onText(text: String) {
                         mOnKeyboardActionListener?.onText(text)
+                        dismissPopupKeyboard()
                     }
                 }
 
-                val keyboard = if (popupKey.popupCharacters != null) {
-                    ItemMainKeyboard(
-                        context,
-                        popupKeyboardId,
-                        popupKey.popupCharacters!!,
-                        popupKey.width
-                    )
-                } else {
-                    ItemMainKeyboard(context, popupKeyboardId, 0)
-                }
+                val keyboard = ItemMainKeyboard(
+                    context,
+                    popupKeyboardId,
+                    tokens,
+                    popupKey.width
+                )
 
                 mMiniKeyboard!!.setKeyboard(keyboard)
+                mMiniKeyboard!!.setKeyboardTheme(
+                    textColor = mTextColor,
+                    actionTextColor = mActionTextColor,
+                    isDark = mIsDarkTheme
+                )
                 mPopupParent = this
                 mMiniKeyboardContainer!!.measure(
-                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
-                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
+                    MeasureSpec.makeMeasureSpec(max(1, width), MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(max(1, height), MeasureSpec.AT_MOST)
                 )
                 mMiniKeyboardCache[popupKey] = mMiniKeyboardContainer
             } else {
                 mMiniKeyboard = mMiniKeyboardContainer as? MainKeyboard
                     ?: (mMiniKeyboardContainer!!.findViewById<View>(R.id.mini_keyboard_view) as MainKeyboard)
+                mMiniKeyboard!!.setKeyboardTheme(
+                    textColor = mTextColor,
+                    actionTextColor = mActionTextColor,
+                    isDark = mIsDarkTheme
+                )
             }
 
             getLocationInWindow(mCoordinates)
-            mPopupX = popupKey.x
-            mPopupY = popupKey.y
+            val kb = mKeyboard
+            val scaleX = if (kb != null && kb.mMinWidth > 0 && width > 0) width.toFloat() / kb.mMinWidth.toFloat() else 1.0f
+            val miniWidth = mMiniKeyboardContainer!!.measuredWidth
+            val miniHeight = mMiniKeyboardContainer!!.measuredHeight
+            val scaledKeyCenterX = ((popupKey.x + popupKey.width / 2f) * scaleX).toInt()
+            val maxOffsetX = max(0, width - miniWidth)
+            val relativeX = (scaledKeyCenterX - miniWidth / 2).coerceIn(0, maxOffsetX)
+            val relativeY = popupKey.y - miniHeight
+            mPopupX = relativeX
+            mPopupY = relativeY
 
-            val widthToUse =
-                mMiniKeyboardContainer!!.measuredWidth - (popupKey.popupCharacters!!.length / 2) * popupKey.width
-            mPopupX = mPopupX + popupKey.width - widthToUse
-            mPopupY -= mMiniKeyboardContainer!!.measuredHeight
-            val x = mPopupX + mCoordinates[0]
-            val y = mPopupY + mCoordinates[1]
-            val xOffset = max(0, x)
-            mMiniKeyboard!!.setPopupOffset(xOffset, y)
+            val x = relativeX + mCoordinates[0]
+            val y = max(4, relativeY + mCoordinates[1])
+            mMiniKeyboard!!.setPopupOffset(max(0, x), y)
 
-            // make sure we highlight the proper key right after long pressing it, before any ACTION_MOVE event occurs
-            val miniKeyboardX = if (xOffset + mMiniKeyboard!!.measuredWidth <= measuredWidth) {
-                xOffset
-            } else {
-                measuredWidth - mMiniKeyboard!!.measuredWidth
-            }
-
+            // Highlight the initial key right after long pressing before any ACTION_MOVE occurs
             val keysCnt = mMiniKeyboard!!.mKeys.size
-            var selectedKeyIndex = floor((me.x - miniKeyboardX) / popupKey.width.toDouble()).toInt()
+            val rowKeyCount = min(keysCnt, MAX_KEYS_PER_MINI_ROW).coerceAtLeast(1)
+            val cellWidth = (miniWidth.toFloat() / rowKeyCount.toFloat()).coerceAtLeast(1f)
+            var selectedKeyIndex = floor((downX - relativeX) / cellWidth.toDouble()).toInt()
             if (keysCnt > MAX_KEYS_PER_MINI_ROW) {
                 selectedKeyIndex += MAX_KEYS_PER_MINI_ROW
             }
-            selectedKeyIndex = max(0, min(selectedKeyIndex, keysCnt - 1))
+            selectedKeyIndex = selectedKeyIndex.coerceIn(0, max(0, keysCnt - 1))
 
             for (i in 0 until keysCnt) {
                 mMiniKeyboard!!.mKeys[i].focused = i == selectedKeyIndex
@@ -1098,8 +1146,9 @@ class MainKeyboard @JvmOverloads constructor(
             val miniShiftStatus = if (isShifted()) SHIFT_ON_PERMANENT else SHIFT_OFF
             mMiniKeyboard!!.setShifted(miniShiftStatus)
             mPopupKeyboard.contentView = mMiniKeyboardContainer
-            mPopupKeyboard.width = mMiniKeyboardContainer!!.measuredWidth
-            mPopupKeyboard.height = mMiniKeyboardContainer!!.measuredHeight
+            mPopupKeyboard.width = miniWidth
+            mPopupKeyboard.height = miniHeight
+            mPopupKeyboard.isClippingEnabled = false
             mPopupKeyboard.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
             mMiniKeyboardOnScreen = true
             invalidateAllKeys()
@@ -1147,8 +1196,9 @@ class MainKeyboard @JvmOverloads constructor(
                             mMiniKeyboard!!.width / lastRowKeyCount
                         }
 
+                        val touchScreenX = me.rawX
                         var selectedKeyIndex =
-                            floor((me.x - coords[0]) / widthPerKey.toDouble()).toInt()
+                            floor((touchScreenX - coords[0]) / widthPerKey.toDouble()).toInt()
                         if (keysCnt > MAX_KEYS_PER_MINI_ROW) {
                             selectedKeyIndex = max(0, selectedKeyIndex)
                             selectedKeyIndex += MAX_KEYS_PER_MINI_ROW
@@ -1164,21 +1214,31 @@ class MainKeyboard @JvmOverloads constructor(
                         }
 
                         if (coords[0] > 0 || coords[1] > 0) {
-                            if (coords[0] - me.x > mPopupMaxMoveDistance ||                                         // left
-                                me.x - (coords[0] + mMiniKeyboard!!.measuredWidth) > mPopupMaxMoveDistance          // right
+                            if (coords[0] - touchScreenX > mPopupMaxMoveDistance ||                                         // left
+                                touchScreenX - (coords[0] + mMiniKeyboard!!.measuredWidth) > mPopupMaxMoveDistance          // right
                             ) {
                                 dismissPopupKeyboard()
                             }
                         }
+                        return true
                     }
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    mMiniKeyboard?.mKeys?.firstOrNull { it.focused }?.apply {
-                        mOnKeyboardActionListener?.onKey(code)
+                    if (action == MotionEvent.ACTION_UP) {
+                        mMiniKeyboard?.mKeys?.firstOrNull { it.focused }?.apply {
+                            vibrateIfNeeded()
+                            playSoundIfNeeded()
+                            if (code != 0) {
+                                mOnKeyboardActionListener?.onKey(code)
+                            } else if (label.isNotEmpty()) {
+                                mOnKeyboardActionListener?.onText(label.toString())
+                            }
+                        }
                     }
                     mMiniKeyboardSelectedKeyIndex = -1
                     dismissPopupKeyboard()
+                    return true
                 }
             }
         }
@@ -1294,8 +1354,10 @@ class MainKeyboard @JvmOverloads constructor(
                     }
                 }
 
-                if (!wasHandled && mCurrentKey != NOT_A_KEY) {
-                    val msg = mHandler!!.obtainMessage(MSG_LONGPRESS, me)
+                if (!wasHandled && mCurrentKey != NOT_A_KEY && mDownKeyCode != KEYCODE_SPACE) {
+                    mLongPressX = me.x
+                    mLongPressY = me.y
+                    val msg = mHandler!!.obtainMessage(MSG_LONGPRESS)
                     mHandler!!.sendMessageDelayed(msg, LONGPRESS_TIMEOUT.toLong())
                 }
 
@@ -1420,8 +1482,10 @@ class MainKeyboard @JvmOverloads constructor(
                     // Cancel old longpress
                     mHandler!!.removeMessages(MSG_LONGPRESS)
                     // Start new longpress if key has changed
-                    if (keyIndex != NOT_A_KEY) {
-                        val msg = mHandler!!.obtainMessage(MSG_LONGPRESS, me)
+                    if (keyIndex != NOT_A_KEY && mDownKeyCode != KEYCODE_SPACE) {
+                        mLongPressX = me.x
+                        mLongPressY = me.y
+                        val msg = mHandler!!.obtainMessage(MSG_LONGPRESS)
                         mHandler!!.sendMessageDelayed(msg, LONGPRESS_TIMEOUT.toLong())
                     }
 
@@ -1452,7 +1516,8 @@ class MainKeyboard @JvmOverloads constructor(
                 showPreview(NOT_A_KEY)
                 Arrays.fill(mKeyIndices, NOT_A_KEY)
 
-                val wasSlidingSpace = mIsSlidingSpace
+                val wasSlidingSpace = mIsSlidingSpace ||
+                    (mDownKeyCode == KEYCODE_SPACE && kotlin.math.abs(touchX - mSpaceStartX) > mSpaceMoveThreshold)
                 val wasSlidingDelete = mIsSlidingDelete
                 val wasGestureTyping = mIsGestureTyping
                 mIsSlidingSpace = false

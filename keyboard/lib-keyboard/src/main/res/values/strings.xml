@@ -6,19 +6,33 @@
 
     <string name="back">Back</string>
     <string name="emojis">Emojis</string>
+    <string name="emoji_not_found_query">No emojis found for \"%1$s\"</string>
+    <string name="emoji_found_count">%1$d emojis found</string>
 
+    <string name="translation_arabic">Arabic</string>
     <string name="translation_bengali">Bengali</string>
     <string name="translation_bulgarian">Bulgarian</string>
+    <string name="translation_chinese">Chinese (Pinyin)</string>
     <string name="translation_english">English</string>
     <string name="translation_french">French</string>
     <string name="translation_german">German</string>
     <string name="translation_greek">Greek</string>
+    <string name="translation_gujarati">Gujarati</string>
+    <string name="translation_hindi">Hindi</string>
+    <string name="translation_japanese">Japanese (Romaji)</string>
+    <string name="translation_korean">Korean (Hangul)</string>
     <string name="translation_lithuanian">Lithuanian</string>
+    <string name="translation_marathi">Marathi</string>
+    <string name="translation_punjabi">Punjabi</string>
     <string name="translation_romanian">Romanian</string>
     <string name="translation_russian">Russian</string>
+    <string name="translation_sanskrit">Sanskrit</string>
     <string name="translation_slovenian">Slovenian</string>
     <string name="translation_spanish">Spanish</string>
+    <string name="translation_tamil">Tamil</string>
+    <string name="translation_telugu">Telugu</string>
     <string name="translation_turkish">Turkish</string>
+    <string name="translation_urdu">Urdu</string>
     <string name="translation_persian">فارسی</string>
 
 </resources>

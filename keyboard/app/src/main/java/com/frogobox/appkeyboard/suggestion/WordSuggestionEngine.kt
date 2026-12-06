@@ -32,7 +32,7 @@ class WordSuggestionEngine @Inject constructor() {
         "im" to "I'm",
         "ive" to "I've",
         "youre" to "you're",
-        "theyre" to "theyre",
+        "theyre" to "they're",
         "alot" to "a lot",
         "helo" to "hello",
         "hw" to "how",
@@ -51,6 +51,26 @@ class WordSuggestionEngine @Inject constructor() {
         "occured" to "occurred",
         "untill" to "until",
         "beleive" to "believe",
+        "didnt" to "didn't",
+        "doesnt" to "doesn't",
+        "isnt" to "isn't",
+        "wasnt" to "wasn't",
+        "havent" to "haven't",
+        "hasnt" to "hasn't",
+        "couldnt" to "couldn't",
+        "wouldnt" to "wouldn't",
+        "shouldnt" to "shouldn't",
+        "thats" to "that's",
+        "whats" to "what's",
+        "heres" to "here's",
+        "theres" to "there's",
+        "wheres" to "where's",
+        "accomodate" to "accommodate",
+        "enviroment" to "environment",
+        "wierd" to "weird",
+        "freind" to "friend",
+        "tmrw" to "tomorrow",
+        "msg" to "message",
         "frogo" to "Frogo",
 
         // Indonesian common typos, conversational shorthands & seller slang
@@ -195,13 +215,13 @@ class WordSuggestionEngine @Inject constructor() {
      * - Section 2: Predicted completion / highest rank prediction
      * - Section 3: Auto-corrected candidate or alternative suggestion
      */
-    fun getSuggestions(input: String): SuggestionResult {
+    fun getSuggestions(input: String, forceAllCaps: Boolean = false): SuggestionResult {
         val trimmedInput = input.trim()
         if (trimmedInput.isEmpty()) {
             return SuggestionResult(
                 userWord = "",
-                predictedWord = matchCasing(input, "I"),
-                autoCorrectWord = matchCasing(input, "The")
+                predictedWord = if (forceAllCaps) "I" else matchCasing(input, "I"),
+                autoCorrectWord = if (forceAllCaps) "THE" else matchCasing(input, "The")
             )
         }
 
@@ -260,9 +280,9 @@ class WordSuggestionEngine @Inject constructor() {
         }
 
         return SuggestionResult(
-            userWord = userWord,
-            predictedWord = matchCasing(trimmedInput, predictedWordRaw),
-            autoCorrectWord = matchCasing(trimmedInput, autoCorrectWordRaw)
+            userWord = if (forceAllCaps) userWord.uppercase() else userWord,
+            predictedWord = if (forceAllCaps) predictedWordRaw.uppercase() else matchCasing(trimmedInput, predictedWordRaw),
+            autoCorrectWord = if (forceAllCaps) autoCorrectWordRaw.uppercase() else matchCasing(trimmedInput, autoCorrectWordRaw)
         )
     }
 
@@ -386,6 +406,72 @@ class WordSuggestionEngine @Inject constructor() {
             }
         }
         return null
+    }
+
+    /**
+     * Context-aware next-word predictions triggered right after a word + spacebar
+     * to speed up real-world chat, email, and bilingual typing.
+     */
+    fun predictNextWords(
+        previousText: String,
+        forceAllCaps: Boolean = false,
+        limit: Int = 3
+    ): List<String> {
+        val tokens = previousText.trim()
+            .lowercase()
+            .split(Regex("[^a-zA-Z']+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+
+        val lastWord = tokens.last()
+        val lastTwo = if (tokens.size >= 2) "${tokens[tokens.size - 2]} $lastWord" else ""
+
+        val trigramHits: List<String>? = when (lastTwo) {
+            "thank you" -> listOf("so", "for", "very")
+            "looking forward" -> listOf("to", "hearing", "for")
+            "let me" -> listOf("know", "check", "send")
+            "as soon" -> listOf("as", "possible", "to")
+            "can you" -> listOf("please", "send", "help")
+            "could you" -> listOf("please", "send", "share")
+            "would you" -> listOf("like", "mind", "please")
+            "please let" -> listOf("me", "us", "know")
+            "i am" -> listOf("so", "happy", "working")
+            "i have" -> listOf("sent", "attached", "already")
+            "at your" -> listOf("earliest", "convenience", "end")
+            "terima kasih" -> listOf("banyak", "ya", "atas")
+            "mohon bantuannya" -> listOf("untuk", "ya", "kak")
+            else -> null
+        }
+
+        val bigramHits: List<String>? = trigramHits ?: when (lastWord) {
+            "thank", "thanks" -> listOf("you", "for", "again")
+            "please" -> listOf("send", "let", "check")
+            "send" -> listOf("me", "the", "it")
+            "looking" -> listOf("forward", "for", "at")
+            "good" -> listOf("morning", "afternoon", "idea")
+            "happy" -> listOf("to", "birthday", "friday")
+            "sorry" -> listOf("for", "to", "about")
+            "hope" -> listOf("you", "this", "to")
+            "best" -> listOf("regards", "wishes", "way")
+            "see" -> listOf("you", "the", "if")
+            "talk" -> listOf("to", "soon", "later")
+            "hey", "hi", "hello" -> listOf("there", "team", "everyone")
+            "dear" -> listOf("team", "all", "sir")
+            "could", "can", "would", "will" -> listOf("you", "we", "they")
+            "the" -> listOf("report", "team", "meeting")
+            "in" -> listOf("the", "a", "touch")
+            "for" -> listOf("the", "your", "this")
+            "to" -> listOf("the", "be", "send")
+            "terima" -> listOf("kasih", "berkah", "ya")
+            "selamat" -> listOf("pagi", "siang", "malam")
+            "tolong" -> listOf("kirim", "bantu", "cek")
+            "saya" -> listOf("sudah", "akan", "mau")
+            "sudah" -> listOf("saya", "dikirim", "selesai")
+            else -> null
+        }
+
+        val results = (bigramHits ?: emptyList()).take(limit)
+        return if (forceAllCaps) results.map { it.uppercase() } else results
     }
 
 }

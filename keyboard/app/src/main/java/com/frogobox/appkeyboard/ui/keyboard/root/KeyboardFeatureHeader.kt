@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.frogobox.appkeyboard.model.KeyboardFeatureModel
@@ -48,14 +50,16 @@ import com.frogobox.appkeyboard.ui.theme.compose.FrogoKeyboardTheme
 fun KeyboardFeatureHeader(
     features: List<KeyboardFeatureModel>,
     onFeatureClick: (KeyboardFeatureModel) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    disabledFeatureIds: Set<String> = emptySet(),
+    barHeight: Dp = 56.dp
 ) {
     if (features.isEmpty()) return
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(barHeight)
             .background(MaterialTheme.colorScheme.surface)
     ) {
         val totalWidth = maxWidth
@@ -76,8 +80,10 @@ fun KeyboardFeatureHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     features.forEach { feature ->
+                        val isEnabled = feature.id !in disabledFeatureIds
                         KeyboardFeatureHeaderItem(
                             feature = feature,
+                            enabled = isEnabled,
                             onClick = { onFeatureClick(feature) },
                             modifier = Modifier
                                 .weight(1f)
@@ -100,8 +106,10 @@ fun KeyboardFeatureHeader(
                         items = features,
                         key = { it.id }
                     ) { feature ->
+                        val isEnabled = feature.id !in disabledFeatureIds
                         KeyboardFeatureHeaderItem(
                             feature = feature,
+                            enabled = isEnabled,
                             onClick = { onFeatureClick(feature) },
                             modifier = Modifier
                                 .width(itemWidth)
@@ -123,12 +131,14 @@ fun KeyboardFeatureHeader(
 private fun KeyboardFeatureHeaderItem(
     feature: KeyboardFeatureModel,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     Column(
         modifier = modifier
+            .alpha(if (enabled) 1f else 0.38f)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center

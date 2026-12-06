@@ -95,7 +95,7 @@ fun MainKeyboardView(
                     isDark = isDarkTheme
                 )
             }
-            if (keyboard != null) {
+            if (keyboard != null && view.getKeyboard() !== keyboard) {
                 view.setKeyboard(keyboard)
             }
         }
@@ -326,7 +326,7 @@ private fun KeyItemView(
             contentAlignment = Alignment.Center
         ) {
             val displayLabel = when {
-                code == ItemMainKeyboard.KEYCODE_SPACE && isSlidingSpace -> "‹ KURSOR TRACKPAD ›"
+                code == ItemMainKeyboard.KEYCODE_SPACE && isSlidingSpace -> "‹ CURSOR TRACKPAD ›"
                 code == ItemMainKeyboard.KEYCODE_SHIFT -> "⇧"
                 code == ItemMainKeyboard.KEYCODE_DELETE -> "⌫"
                 code == ItemMainKeyboard.KEYCODE_ENTER -> "↵"

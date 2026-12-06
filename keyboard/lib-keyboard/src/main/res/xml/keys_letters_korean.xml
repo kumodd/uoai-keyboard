@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Keyboard xmlns:app="http://schemas.android.com/apk/res-auto">
+    <Row>
+        <Key app:keyEdgeFlags="left" app:keyLabel="ㅂ" app:popupCharacters="ㅃ1" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="1" />
+        <Key app:keyLabel="ㅈ" app:popupCharacters="ㅉ2" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="2" />
+        <Key app:keyLabel="ㄷ" app:popupCharacters="ㄸ3" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="3" />
+        <Key app:keyLabel="ㄱ" app:popupCharacters="ㄲ4" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="4" />
+        <Key app:keyLabel="ㅅ" app:popupCharacters="ㅆ5" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="5" />
+        <Key app:keyLabel="ㅛ" app:popupCharacters="6" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="6" />
+        <Key app:keyLabel="ㅕ" app:popupCharacters="7" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="7" />
+        <Key app:keyLabel="ㅑ" app:popupCharacters="8" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="8" />
+        <Key app:keyLabel="ㅐ" app:popupCharacters="ㅒ9" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="9" />
+        <Key app:keyEdgeFlags="right" app:keyLabel="ㅔ" app:popupCharacters="ㅖ0" app:popupKeyboard="@xml/keys_popup_template" app:topSmallNumber="0" />
+    </Row>
+    <Row>
+        <Key app:horizontalGap="5%" app:keyEdgeFlags="left" app:keyLabel="ㅁ" />
+        <Key app:keyLabel="ㄴ" />
+        <Key app:keyLabel="ㅇ" />
+        <Key app:keyLabel="ㄹ" />
+        <Key app:keyLabel="ㅎ" />
+        <Key app:keyLabel="ㅗ" />
+        <Key app:keyLabel="ㅓ" />
+        <Key app:keyLabel="ㅏ" />
+        <Key app:keyEdgeFlags="right" app:keyLabel="ㅣ" />
+    </Row>
+    <Row>
+        <Key app:code="-1" app:keyEdgeFlags="left" app:keyIcon="@drawable/ic_keyboard_caps_outline" app:keyWidth="15%p" />
+        <Key app:keyLabel="ㅋ" />
+        <Key app:keyLabel="ㅌ" />
+        <Key app:keyLabel="ㅊ" />
+        <Key app:keyLabel="ㅍ" />
+        <Key app:keyLabel="ㅠ" />
+        <Key app:keyLabel="ㅜ" />
+        <Key app:keyLabel="ㅡ" />
+        <Key app:code="-5" app:isRepeatable="true" app:keyEdgeFlags="right" app:keyIcon="@drawable/ic_keyboard_backspace" app:keyWidth="15%p" />
+    </Row>
+    <Row>
+        <Key app:code="-2" app:keyEdgeFlags="left" app:keyLabel="\?123" app:keyWidth="15%p" />
+        <Key app:keyLabel="," app:keyWidth="10%p" />
+        <Key app:code="-6" app:keyIcon="@drawable/ic_keyboard_emoji_emotions" app:keyWidth="10%p" />
+        <Key app:code="32" app:isRepeatable="true" app:keyWidth="40%p" />
+        <Key app:keyLabel="." app:popupCharacters="?!;:" app:popupKeyboard="@xml/keys_popup_template" app:keyWidth="10%p" />
+        <Key app:code="-4" app:keyEdgeFlags="right" app:keyIcon="@drawable/ic_keyboard_enter" app:keyWidth="15%p" />
+    </Row>
+</Keyboard>

@@ -1,8 +1,159 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:icon="@mipmap/ic_launcher"
-    android:settingsActivity="com.frogobox.appkeyboard.ui.main.MainActivity">
+    android:settingsActivity="com.frogobox.appkeyboard.ui.main.MainActivity"
+    android:supportsInlineSuggestions="true"
+    android:supportsSwitchingToNextInputMethod="true">
 
-    <subtype android:imeSubtypeMode="Keyboard" />
+    <subtype
+        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_english"
+        android:languageTag="en-US" />
+    <subtype
+        android:imeSubtypeLocale="hi_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_hindi"
+        android:languageTag="hi-IN" />
+    <subtype
+        android:imeSubtypeLocale="sa_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_sanskrit"
+        android:languageTag="sa-IN" />
+    <subtype
+        android:imeSubtypeLocale="bn_BD"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_bengali"
+        android:languageTag="bn-BD" />
+    <subtype
+        android:imeSubtypeLocale="ta_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_tamil"
+        android:languageTag="ta-IN" />
+    <subtype
+        android:imeSubtypeLocale="te_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_telugu"
+        android:languageTag="te-IN" />
+    <subtype
+        android:imeSubtypeLocale="mr_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_marathi"
+        android:languageTag="mr-IN" />
+    <subtype
+        android:imeSubtypeLocale="gu_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_gujarati"
+        android:languageTag="gu-IN" />
+    <subtype
+        android:imeSubtypeLocale="pa_IN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_punjabi"
+        android:languageTag="pa-IN" />
+    <subtype
+        android:imeSubtypeLocale="ur_PK"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_urdu"
+        android:languageTag="ur-PK" />
+    <subtype
+        android:imeSubtypeLocale="ar_SA"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_arabic"
+        android:languageTag="ar-SA" />
+    <subtype
+        android:imeSubtypeLocale="zh_CN"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_chinese"
+        android:languageTag="zh-CN" />
+    <subtype
+        android:imeSubtypeLocale="ja_JP"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_japanese"
+        android:languageTag="ja-JP" />
+    <subtype
+        android:imeSubtypeLocale="ko_KR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_korean"
+        android:languageTag="ko-KR" />
+    <subtype
+        android:imeSubtypeLocale="fr_FR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_french"
+        android:languageTag="fr-FR" />
+    <subtype
+        android:imeSubtypeLocale="de_DE"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_german"
+        android:languageTag="de-DE" />
+    <subtype
+        android:imeSubtypeLocale="es_ES"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_spanish"
+        android:languageTag="es-ES" />
+    <subtype
+        android:imeSubtypeLocale="ru_RU"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_russian"
+        android:languageTag="ru-RU" />
+    <subtype
+        android:imeSubtypeLocale="bg_BG"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_bulgarian"
+        android:languageTag="bg-BG" />
+    <subtype
+        android:imeSubtypeLocale="el_GR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_greek"
+        android:languageTag="el-GR" />
+    <subtype
+        android:imeSubtypeLocale="lt_LT"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_lithuanian"
+        android:languageTag="lt-LT" />
+    <subtype
+        android:imeSubtypeLocale="ro_RO"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_romanian"
+        android:languageTag="ro-RO" />
+    <subtype
+        android:imeSubtypeLocale="sl_SI"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_slovenian"
+        android:languageTag="sl-SI" />
+    <subtype
+        android:imeSubtypeLocale="tr_TR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:label="@string/translation_turkish"
+        android:languageTag="tr-TR" />
+    <subtype
+        android:imeSubtypeLocale="fa_IR"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:label="@string/translation_persian"
+        android:languageTag="fa-IR" />
 
 </input-method>

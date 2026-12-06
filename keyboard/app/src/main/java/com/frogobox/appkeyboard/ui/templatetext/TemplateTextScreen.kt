@@ -43,6 +43,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.ui.res.stringResource
+import com.frogobox.appkeyboard.R
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -307,7 +309,7 @@ fun TemplateTextScreen(
                             .padding(24.dp),
                         title = if (searchQuery.isNotBlank()) "Not Found" else "No Templates Yet",
                         subtitle = if (searchQuery.isNotBlank()) {
-                            "Tidak ditemukan template dengan kata kunci \"$searchQuery\""
+                            stringResource(id = R.string.template_not_found_query, searchQuery)
                         } else {
                             "No templates in this category yet. Tap Add Template below to create one."
                         }
@@ -388,7 +390,7 @@ fun TemplateTextScreen(
             },
             text = {
                 Text(
-                    text = "Template ini akan dihapus secara permanen:\n\n\"${item.text}\"",
+                    text = stringResource(id = R.string.template_delete_confirm, item.text),
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

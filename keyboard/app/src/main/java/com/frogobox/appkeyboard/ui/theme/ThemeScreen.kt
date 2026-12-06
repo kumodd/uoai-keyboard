@@ -44,6 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -266,7 +267,7 @@ fun ThemeScreen(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Terapkan Sekarang",
+                        text = stringResource(id = R.string.action_apply_now),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -438,7 +439,7 @@ private fun ThemePreviewHero(
                         modifier = Modifier.height(34.dp)
                     ) {
                         Text(
-                            text = "Terapkan",
+                            text = stringResource(id = R.string.action_apply),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp

@@ -2,6 +2,7 @@
 <Keyboard xmlns:app="http://schemas.android.com/apk/res-auto">
     <Row>
         <Key
+            app:keyEdgeFlags="left"
             app:keyLabel="1"
             app:keyWidth="25%p" />
         <Key
@@ -11,11 +12,13 @@
             app:keyLabel="3"
             app:keyWidth="25%p" />
         <Key
-            app:keyLabel="*"
+            app:keyEdgeFlags="right"
+            app:keyLabel="-"
             app:keyWidth="25%p" />
     </Row>
     <Row>
         <Key
+            app:keyEdgeFlags="left"
             app:keyLabel="4"
             app:keyWidth="25%p" />
         <Key
@@ -25,11 +28,13 @@
             app:keyLabel="6"
             app:keyWidth="25%p" />
         <Key
-            app:keyLabel="#"
+            app:keyEdgeFlags="right"
+            app:keyLabel="+"
             app:keyWidth="25%p" />
     </Row>
     <Row>
         <Key
+            app:keyEdgeFlags="left"
             app:keyLabel="7"
             app:keyWidth="25%p" />
         <Key
@@ -41,13 +46,15 @@
         <Key
             app:code="-5"
             app:isRepeatable="true"
-            app:keyEdgeFlags="left"
+            app:keyEdgeFlags="right"
             app:keyIcon="@drawable/ic_keyboard_backspace"
             app:keyWidth="25%p" />
     </Row>
     <Row>
         <Key
-            app:keyLabel=","
+            app:code="32"
+            app:keyEdgeFlags="left"
+            app:keyLabel="␣"
             app:keyWidth="25%p" />
         <Key
             app:keyLabel="0"

@@ -73,11 +73,121 @@ class KeyboardLanguageViewModel @Inject constructor(
 
         list.add(
             KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_hindi),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_hindi,
+                layoutType = "InScript",
+                code = "HI",
+                script = "हिन्दी (Devanagari)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_sanskrit),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_sanskrit,
+                layoutType = "InScript",
+                code = "SA",
+                script = "संस्कृतम् (Devanagari)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_marathi),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_marathi,
+                layoutType = "InScript",
+                code = "MR",
+                script = "मराठी (Devanagari)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
                 name = context.getString(com.frogobox.libkeyboard.R.string.translation_bengali),
                 xml = com.frogobox.libkeyboard.R.xml.keys_letters_bengali,
                 layoutType = "Standard",
                 code = "BN",
                 script = "বাংলা (Bengali)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_tamil),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_tamil,
+                layoutType = "Standard",
+                code = "TA",
+                script = "தமிழ் (Tamil)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_telugu),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_telugu,
+                layoutType = "InScript",
+                code = "TE",
+                script = "తెలుగు (Telugu)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_gujarati),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_gujarati,
+                layoutType = "InScript",
+                code = "GU",
+                script = "ગુજરાતી (Gujarati)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_punjabi),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_punjabi,
+                layoutType = "InScript",
+                code = "PA",
+                script = "ਪੰਜਾਬੀ (Gurmukhi)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_urdu),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_urdu,
+                layoutType = "Standard",
+                code = "UR",
+                script = "اردو (Perso-Arabic)",
+                isRtl = true
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_arabic),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_arabic,
+                layoutType = "Standard",
+                code = "AR",
+                script = "العربية (Arabic)",
+                isRtl = true
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_chinese),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_chinese,
+                layoutType = "Pinyin",
+                code = "ZH",
+                script = "中文 (Hanzi)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_japanese),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_japanese,
+                layoutType = "Romaji",
+                code = "JA",
+                script = "日本語 (Kana/Kanji)"
+            )
+        )
+        list.add(
+            KeyboardLanguage(
+                name = context.getString(com.frogobox.libkeyboard.R.string.translation_korean),
+                xml = com.frogobox.libkeyboard.R.xml.keys_letters_korean,
+                layoutType = "2-Beolsik",
+                code = "KO",
+                script = "한국어 (Hangul)"
             )
         )
         list.add(
@@ -197,6 +307,14 @@ class KeyboardLanguageViewModel @Inject constructor(
 
     fun getActiveKeyboardXml(): Int {
         return keyboardUtil.getKeyboardLayoutXml()
+    }
+
+    fun getDefaultWrittenLanguage(): com.frogobox.appkeyboard.voice.WrittenLanguage {
+        return keyboardUtil.getDefaultWrittenLanguage()
+    }
+
+    fun setDefaultWrittenLanguage(language: com.frogobox.appkeyboard.voice.WrittenLanguage) {
+        keyboardUtil.setDefaultWrittenLanguage(language)
     }
 
 }

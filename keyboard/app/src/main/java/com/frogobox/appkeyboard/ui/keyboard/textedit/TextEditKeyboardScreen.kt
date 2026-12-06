@@ -28,10 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.frogobox.appkeyboard.R
 
 enum class TextEditAction {
     MOVE_LEFT,
@@ -58,12 +61,13 @@ fun TextEditKeyboardScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     isAlwaysShow: Boolean = false,
-    onToggleAlwaysShow: (() -> Unit)? = null
+    onToggleAlwaysShow: (() -> Unit)? = null,
+    panelHeight: Dp = 270.dp
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(270.dp),
+            .height(panelHeight),
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -166,7 +170,7 @@ fun TextEditKeyboardScreen(
                             .weight(1f)
                     )
                     ControllerButton(
-                        label = "Potong",
+                        label = stringResource(id = R.string.text_edit_cut),
                         onClick = { onAction(TextEditAction.CUT) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -191,7 +195,7 @@ fun TextEditKeyboardScreen(
                 ) {
                     // Top: Home / Jump to line start
                     ControllerButton(
-                        label = "↖ Awal Kalimat",
+                        label = stringResource(id = R.string.text_edit_line_start),
                         onClick = { onAction(TextEditAction.MOVE_HOME) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -257,7 +261,7 @@ fun TextEditKeyboardScreen(
 
                     // Bottom: End / Jump to line end
                     ControllerButton(
-                        label = "↘ Akhir Kalimat",
+                        label = stringResource(id = R.string.text_edit_line_end),
                         onClick = { onAction(TextEditAction.MOVE_END) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -286,7 +290,7 @@ fun TextEditKeyboardScreen(
                                 .fillMaxHeight()
                         )
                         ControllerButton(
-                            label = "↪ Ulang",
+                            label = stringResource(id = R.string.text_edit_redo),
                             onClick = { onAction(TextEditAction.REDO) },
                             modifier = Modifier
                                 .weight(1f)

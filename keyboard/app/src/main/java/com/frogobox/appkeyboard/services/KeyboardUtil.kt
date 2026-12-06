@@ -44,6 +44,15 @@ class KeyboardUtil @Inject constructor(
         const val KEY_USER_DICTIONARY_LEARNING_ENABLED = "KEY_USER_DICTIONARY_LEARNING_ENABLED"
         const val KEY_SMART_CALCULATOR_ENABLED = "KEY_SMART_CALCULATOR_ENABLED"
         const val KEY_AI_LAST_MODE = "KEY_AI_LAST_MODE"
+        const val KEY_ONBOARDING_COMPLETED = "KEY_ONBOARDING_COMPLETED"
+        const val KEY_APP_USAGE_MODE = "KEY_APP_USAGE_MODE"
+        const val KEY_FLOATING_TTS_OVERLAY_ENABLED = "KEY_FLOATING_TTS_OVERLAY_ENABLED"
+        const val KEY_TTS_AI_ENHANCE_ENABLED = "KEY_TTS_AI_ENHANCE_ENABLED"
+        const val KEY_TTS_SPEECH_STYLE = "KEY_TTS_SPEECH_STYLE"
+        const val KEY_TTS_SPEECH_RATE = "KEY_TTS_SPEECH_RATE"
+        const val KEY_VOICE_WRITING_TONE = "KEY_VOICE_WRITING_TONE"
+        const val KEY_VOICE_CUSTOM_INSTRUCTION = "KEY_VOICE_CUSTOM_INSTRUCTION"
+        const val KEY_DEFAULT_WRITTEN_LANGUAGE = "KEY_DEFAULT_WRITTEN_LANGUAGE"
 
         val DEFAULT_DISABLED_FEATURE_IDS = setOf(
             KeyboardFeatureType.NUMBER_ROW.id,
@@ -70,8 +79,176 @@ class KeyboardUtil @Inject constructor(
         )
     }
 
+    enum class AppUsageMode(
+        val id: String,
+        val title: String,
+        val subtitle: String
+    ) {
+        AI_KEYBOARD(
+            id = "ai_keyboard",
+            title = "AI Keyboard",
+            subtitle = "On-device writing assistant, grammar fix, emails, tone rewrites & smart predictions."
+        ),
+        VOICE_TYPING(
+            id = "voice_typing",
+            title = "Voice Typing",
+            subtitle = "Voice dictation input and floating AI-enhanced Text-to-Speech speech overlay."
+        ),
+        BOTH(
+            id = "both",
+            title = "Both",
+            subtitle = "Full AI Keyboard + Voice Typing + floating AI-enhanced Text-to-Speech overlay."
+        );
+
+        companion object {
+            fun fromId(id: String?): AppUsageMode {
+                return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BOTH
+            }
+        }
+    }
+
     fun getStateToggle(key: String): Boolean {
         return pref.getPrefBoolean(key, key !in DEFAULT_DISABLED_FEATURE_IDS)
+    }
+
+    fun setStateToggle(key: String, enabled: Boolean) {
+        pref.savePrefBoolean(key, enabled)
+    }
+
+    fun isOnboardingCompleted(): Boolean {
+        return pref.getPrefBoolean(KEY_ONBOARDING_COMPLETED, false)
+    }
+
+    fun setOnboardingCompleted(completed: Boolean) {
+        pref.savePrefBoolean(KEY_ONBOARDING_COMPLETED, completed)
+    }
+
+    fun getAppUsageMode(): AppUsageMode {
+        return AppUsageMode.fromId(pref.getPrefString(KEY_APP_USAGE_MODE, AppUsageMode.BOTH.id))
+    }
+
+    fun isAiKeyboardFeatureEnabled(): Boolean {
+        return when (getAppUsageMode()) {
+            AppUsageMode.AI_KEYBOARD, AppUsageMode.BOTH -> true
+            AppUsageMode.VOICE_TYPING -> false
+        }
+    }
+
+    fun isVoiceSpeechFeatureEnabled(): Boolean {
+        return when (getAppUsageMode()) {
+            AppUsageMode.VOICE_TYPING, AppUsageMode.BOTH -> true
+            AppUsageMode.AI_KEYBOARD -> false
+        }
+    }
+
+    /**
+     * Configures keyboard & overlay features cleanly according to the selected [AppUsageMode].
+     */
+    fun applyUsageMode(mode: AppUsageMode, markOnboardingComplete: Boolean = true) {
+        pref.savePrefString(KEY_APP_USAGE_MODE, mode.id)
+        when (mode) {
+            AppUsageMode.AI_KEYBOARD -> {
+                setStateToggle(KeyboardFeatureType.SUGGESTION.id, true)
+                setStateToggle(KeyboardFeatureType.AI_ASSISTANT.id, true)
+                setStateToggle(KeyboardFeatureType.VOICE_TYPING.id, false)
+                setFloatingTtsOverlayEnabled(false)
+            }
+            AppUsageMode.VOICE_TYPING -> {
+                setStateToggle(KeyboardFeatureType.VOICE_TYPING.id, true)
+                setStateToggle(KeyboardFeatureType.AI_ASSISTANT.id, false)
+                setFloatingTtsOverlayEnabled(true)
+            }
+            AppUsageMode.BOTH -> {
+                setStateToggle(KeyboardFeatureType.SUGGESTION.id, true)
+                setStateToggle(KeyboardFeatureType.AI_ASSISTANT.id, true)
+                setStateToggle(KeyboardFeatureType.VOICE_TYPING.id, true)
+                setFloatingTtsOverlayEnabled(true)
+            }
+        }
+        if (markOnboardingComplete) {
+            setOnboardingCompleted(true)
+        }
+    }
+
+    fun isFloatingTtsOverlayEnabled(): Boolean {
+        val defaultEnabled = isVoiceSpeechFeatureEnabled()
+        return pref.getPrefBoolean(KEY_FLOATING_TTS_OVERLAY_ENABLED, defaultEnabled)
+    }
+
+    fun setFloatingTtsOverlayEnabled(enabled: Boolean) {
+        pref.savePrefBoolean(KEY_FLOATING_TTS_OVERLAY_ENABLED, enabled)
+    }
+
+    fun isTtsAiEnhanceEnabled(): Boolean {
+        return pref.getPrefBoolean(KEY_TTS_AI_ENHANCE_ENABLED, true)
+    }
+
+    fun setTtsAiEnhanceEnabled(enabled: Boolean) {
+        pref.savePrefBoolean(KEY_TTS_AI_ENHANCE_ENABLED, enabled)
+    }
+
+    fun getTtsSpeechStyle(): String {
+        return pref.getPrefString(
+            KEY_TTS_SPEECH_STYLE,
+            com.frogobox.appkeyboard.ai.UoaiPromptEngine.SpeechEnhancementStyle.NATURAL.id
+        )
+    }
+
+    fun setTtsSpeechStyle(styleId: String) {
+        pref.savePrefString(KEY_TTS_SPEECH_STYLE, styleId)
+    }
+
+    fun getTtsSpeechRate(): Float {
+        return pref.getPrefString(KEY_TTS_SPEECH_RATE, "1.0").toFloatOrNull()?.coerceIn(0.6f, 1.5f) ?: 1.0f
+    }
+
+    fun setTtsSpeechRate(rate: Float) {
+        pref.savePrefString(KEY_TTS_SPEECH_RATE, rate.coerceIn(0.6f, 1.5f).toString())
+    }
+
+    fun getVoiceWritingTone(): com.frogobox.appkeyboard.ai.UoaiPromptEngine.VoiceWritingTone {
+        return com.frogobox.appkeyboard.ai.UoaiPromptEngine.VoiceWritingTone.fromId(
+            pref.getPrefString(
+                KEY_VOICE_WRITING_TONE,
+                com.frogobox.appkeyboard.ai.UoaiPromptEngine.VoiceWritingTone.FRIENDLY.id
+            )
+        )
+    }
+
+    fun setVoiceWritingTone(tone: com.frogobox.appkeyboard.ai.UoaiPromptEngine.VoiceWritingTone) {
+        pref.savePrefString(KEY_VOICE_WRITING_TONE, tone.id)
+    }
+
+    fun getVoiceCustomInstruction(): String {
+        return pref.getPrefString(KEY_VOICE_CUSTOM_INSTRUCTION, "")
+    }
+
+    fun setVoiceCustomInstruction(instruction: String) {
+        pref.savePrefString(KEY_VOICE_CUSTOM_INSTRUCTION, instruction.trim().take(240))
+    }
+
+    fun getDefaultWrittenLanguage(): com.frogobox.appkeyboard.voice.WrittenLanguage {
+        return com.frogobox.appkeyboard.voice.WrittenLanguage.fromId(
+            pref.getPrefString(
+                KEY_DEFAULT_WRITTEN_LANGUAGE,
+                com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO.id
+            )
+        )
+    }
+
+    fun setDefaultWrittenLanguage(language: com.frogobox.appkeyboard.voice.WrittenLanguage) {
+        pref.savePrefString(KEY_DEFAULT_WRITTEN_LANGUAGE, language.id)
+    }
+
+    fun resetOnboardingAndPreferences() {
+        applyUsageMode(AppUsageMode.BOTH, markOnboardingComplete = false)
+        setOnboardingCompleted(false)
+        setTtsAiEnhanceEnabled(true)
+        setTtsSpeechStyle(com.frogobox.appkeyboard.ai.UoaiPromptEngine.SpeechEnhancementStyle.NATURAL.id)
+        setTtsSpeechRate(1.0f)
+        setVoiceWritingTone(com.frogobox.appkeyboard.ai.UoaiPromptEngine.VoiceWritingTone.FRIENDLY)
+        setVoiceCustomInstruction("")
+        setDefaultWrittenLanguage(com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO)
     }
 
     fun isNumberRowEnabled(): Boolean {
@@ -154,7 +331,19 @@ class KeyboardUtil @Inject constructor(
             "keys_letters_programmer" -> com.frogobox.libkeyboard.R.xml.keys_letters_programmer
             "keys_letters_english_qwertz" -> com.frogobox.libkeyboard.R.xml.keys_letters_english_qwertz
             "keys_letters_english_dvorak" -> com.frogobox.libkeyboard.R.xml.keys_letters_english_dvorak
+            "keys_letters_hindi" -> com.frogobox.libkeyboard.R.xml.keys_letters_hindi
+            "keys_letters_sanskrit" -> com.frogobox.libkeyboard.R.xml.keys_letters_sanskrit
+            "keys_letters_marathi" -> com.frogobox.libkeyboard.R.xml.keys_letters_marathi
             "keys_letters_bengali" -> com.frogobox.libkeyboard.R.xml.keys_letters_bengali
+            "keys_letters_tamil" -> com.frogobox.libkeyboard.R.xml.keys_letters_tamil
+            "keys_letters_telugu" -> com.frogobox.libkeyboard.R.xml.keys_letters_telugu
+            "keys_letters_gujarati" -> com.frogobox.libkeyboard.R.xml.keys_letters_gujarati
+            "keys_letters_punjabi" -> com.frogobox.libkeyboard.R.xml.keys_letters_punjabi
+            "keys_letters_urdu" -> com.frogobox.libkeyboard.R.xml.keys_letters_urdu
+            "keys_letters_arabic" -> com.frogobox.libkeyboard.R.xml.keys_letters_arabic
+            "keys_letters_chinese" -> com.frogobox.libkeyboard.R.xml.keys_letters_chinese
+            "keys_letters_japanese" -> com.frogobox.libkeyboard.R.xml.keys_letters_japanese
+            "keys_letters_korean" -> com.frogobox.libkeyboard.R.xml.keys_letters_korean
             "keys_letters_bulgarian" -> com.frogobox.libkeyboard.R.xml.keys_letters_bulgarian
             "keys_letters_french" -> com.frogobox.libkeyboard.R.xml.keys_letters_french
             "keys_letters_german" -> com.frogobox.libkeyboard.R.xml.keys_letters_german
@@ -176,7 +365,19 @@ class KeyboardUtil @Inject constructor(
             com.frogobox.libkeyboard.R.xml.keys_letters_programmer -> "keys_letters_programmer"
             com.frogobox.libkeyboard.R.xml.keys_letters_english_qwertz -> "keys_letters_english_qwertz"
             com.frogobox.libkeyboard.R.xml.keys_letters_english_dvorak -> "keys_letters_english_dvorak"
+            com.frogobox.libkeyboard.R.xml.keys_letters_hindi -> "keys_letters_hindi"
+            com.frogobox.libkeyboard.R.xml.keys_letters_sanskrit -> "keys_letters_sanskrit"
+            com.frogobox.libkeyboard.R.xml.keys_letters_marathi -> "keys_letters_marathi"
             com.frogobox.libkeyboard.R.xml.keys_letters_bengali -> "keys_letters_bengali"
+            com.frogobox.libkeyboard.R.xml.keys_letters_tamil -> "keys_letters_tamil"
+            com.frogobox.libkeyboard.R.xml.keys_letters_telugu -> "keys_letters_telugu"
+            com.frogobox.libkeyboard.R.xml.keys_letters_gujarati -> "keys_letters_gujarati"
+            com.frogobox.libkeyboard.R.xml.keys_letters_punjabi -> "keys_letters_punjabi"
+            com.frogobox.libkeyboard.R.xml.keys_letters_urdu -> "keys_letters_urdu"
+            com.frogobox.libkeyboard.R.xml.keys_letters_arabic -> "keys_letters_arabic"
+            com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> "keys_letters_chinese"
+            com.frogobox.libkeyboard.R.xml.keys_letters_japanese -> "keys_letters_japanese"
+            com.frogobox.libkeyboard.R.xml.keys_letters_korean -> "keys_letters_korean"
             com.frogobox.libkeyboard.R.xml.keys_letters_bulgarian -> "keys_letters_bulgarian"
             com.frogobox.libkeyboard.R.xml.keys_letters_french -> "keys_letters_french"
             com.frogobox.libkeyboard.R.xml.keys_letters_german -> "keys_letters_german"
@@ -189,6 +390,38 @@ class KeyboardUtil @Inject constructor(
             com.frogobox.libkeyboard.R.xml.keys_letters_turkish_q -> "keys_letters_turkish_q"
             com.frogobox.libkeyboard.R.xml.keys_letter_persian -> "keys_letter_persian"
             else -> "keys_letters_qwerty"
+        }
+    }
+
+    fun resolveLayoutXmlForLocale(localeTag: String): Int? {
+        val lang = localeTag.lowercase().replace('_', '-').substringBefore('-')
+        return when (lang) {
+            "hi" -> com.frogobox.libkeyboard.R.xml.keys_letters_hindi
+            "sa" -> com.frogobox.libkeyboard.R.xml.keys_letters_sanskrit
+            "mr" -> com.frogobox.libkeyboard.R.xml.keys_letters_marathi
+            "bn" -> com.frogobox.libkeyboard.R.xml.keys_letters_bengali
+            "ta" -> com.frogobox.libkeyboard.R.xml.keys_letters_tamil
+            "te" -> com.frogobox.libkeyboard.R.xml.keys_letters_telugu
+            "gu" -> com.frogobox.libkeyboard.R.xml.keys_letters_gujarati
+            "pa" -> com.frogobox.libkeyboard.R.xml.keys_letters_punjabi
+            "ur" -> com.frogobox.libkeyboard.R.xml.keys_letters_urdu
+            "ar" -> com.frogobox.libkeyboard.R.xml.keys_letters_arabic
+            "zh" -> com.frogobox.libkeyboard.R.xml.keys_letters_chinese
+            "ja" -> com.frogobox.libkeyboard.R.xml.keys_letters_japanese
+            "ko" -> com.frogobox.libkeyboard.R.xml.keys_letters_korean
+            "bg" -> com.frogobox.libkeyboard.R.xml.keys_letters_bulgarian
+            "fr" -> com.frogobox.libkeyboard.R.xml.keys_letters_french
+            "de" -> com.frogobox.libkeyboard.R.xml.keys_letters_german
+            "el" -> com.frogobox.libkeyboard.R.xml.keys_letters_greek
+            "lt" -> com.frogobox.libkeyboard.R.xml.keys_letters_lithuanian
+            "ro" -> com.frogobox.libkeyboard.R.xml.keys_letters_romanian
+            "ru" -> com.frogobox.libkeyboard.R.xml.keys_letters_russian
+            "sl" -> com.frogobox.libkeyboard.R.xml.keys_letters_slovenian
+            "es" -> com.frogobox.libkeyboard.R.xml.keys_letters_spanish_qwerty
+            "tr" -> com.frogobox.libkeyboard.R.xml.keys_letters_turkish_q
+            "fa" -> com.frogobox.libkeyboard.R.xml.keys_letter_persian
+            "en" -> com.frogobox.libkeyboard.R.xml.keys_letters_qwerty
+            else -> null
         }
     }
 

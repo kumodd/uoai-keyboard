@@ -1,20 +1,41 @@
 package com.frogobox.appkeyboard.services
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.util.Size
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import android.widget.EditText
+import android.widget.inline.InlinePresentationSpec
+import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import com.frogobox.appkeyboard.input.HangulComposer
+import com.frogobox.appkeyboard.input.PinyinEngine
+import com.frogobox.appkeyboard.input.RomajiKanaEngine
+import com.frogobox.appkeyboard.util.DirectBootSafePreferenceDelegates
 import com.frogobox.appkeyboard.util.KeyboardPrivacyHelper
 import com.frogobox.appkeyboard.util.VoiceTypingHelper
+import com.frogobox.libkeyboard.ui.emoji.RichMediaAsset
+import com.frogobox.libkeyboard.ui.emoji.RichMediaKind
+import java.io.File
+import java.io.FileOutputStream
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -92,6 +113,81 @@ class KeyboardIME : BaseKeyboardIME() {
     @Inject
     lateinit var uoaiProviderClient: UoaiProviderClient
 
+    @Inject
+    lateinit var voiceTargetBridge: com.frogobox.appkeyboard.voice.VoiceTargetBridge
+
+    @Inject
+    lateinit var voiceAsrCoordinator: com.frogobox.appkeyboard.voice.VoiceAsrCoordinator
+
+    @Inject
+    lateinit var voiceToneEnhancer: com.frogobox.appkeyboard.voice.VoiceToneEnhancer
+
+    private var imeVoiceObserverJob: Job? = null
+    private var imeVoiceFinalizeJob: Job? = null
+    private var hasActiveVoiceComposing: Boolean = false
+    private var voiceLeadingSpacePrefix: String = ""
+
+    private val imeVoiceBridge = object : com.frogobox.appkeyboard.voice.VoiceTargetBridge.ImeInsertBridge {
+        override fun hasLiveEditableConnection(): Boolean {
+            val info = currentInputEditorInfo ?: return false
+            if (info.inputType == android.text.InputType.TYPE_NULL) return false
+            if (KeyboardPrivacyHelper.isIncognitoOrPassword(info)) return false
+            return currentInputConnection != null && isInputViewShown
+        }
+
+        override fun insertAtCursor(text: String): com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult {
+            val ic = currentInputConnection
+                ?: return com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.NoTargetAvailable
+            val before = ic.getTextBeforeCursor(8, 0)?.toString()
+            val after = ic.getTextAfterCursor(8, 0)?.toString()
+            val prepared = com.frogobox.appkeyboard.voice.TextInsertionMerger.prepareForInputConnection(before, after, text)
+            if (prepared.isEmpty()) {
+                return com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.Failed("Nothing to insert.")
+            }
+            val ok = ic.commitText(prepared, 1)
+            return if (ok) {
+                com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.Inserted(prepared, "Keyboard IME")
+            } else {
+                com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.Failed("Editor rejected text commit.")
+            }
+        }
+
+        override fun replaceLastInserted(
+            previousInserted: String,
+            newText: String
+        ): com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult {
+            val ic = currentInputConnection
+                ?: return com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.NoTargetAvailable
+            val before = ic.getTextBeforeCursor(previousInserted.length + 2, 0)?.toString().orEmpty()
+            ic.beginBatchEdit()
+            try {
+                if (before.endsWith(previousInserted)) {
+                    ic.deleteSurroundingText(previousInserted.length, 0)
+                }
+                val newBefore = ic.getTextBeforeCursor(8, 0)?.toString()
+                val newAfter = ic.getTextAfterCursor(8, 0)?.toString()
+                val prepared = com.frogobox.appkeyboard.voice.TextInsertionMerger.prepareForInputConnection(newBefore, newAfter, newText)
+                val ok = ic.commitText(prepared, 1)
+                return if (ok) {
+                    com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.Inserted(prepared, "Keyboard IME (Re-tone)")
+                } else {
+                    com.frogobox.appkeyboard.voice.VoiceTargetBridge.InsertionResult.Failed("Editor rejected replacement.")
+                }
+            } finally {
+                ic.endBatchEdit()
+            }
+        }
+
+        override fun undoLastInserted(previousInserted: String): Boolean {
+            val ic = currentInputConnection ?: return false
+            val before = ic.getTextBeforeCursor(previousInserted.length + 2, 0)?.toString().orEmpty()
+            if (before.endsWith(previousInserted)) {
+                return ic.deleteSurroundingText(previousInserted.length, 0)
+            }
+            return false
+        }
+    }
+
     // Reactive State Holders
     private val activePanelStateFlow = MutableStateFlow(KeyboardPanelState.MAIN)
     private val themeTypeFlow = MutableStateFlow(ThemeType.COLOR)
@@ -101,6 +197,19 @@ class KeyboardIME : BaseKeyboardIME() {
     private val suggestionResultFlow = MutableStateFlow(SuggestionResult.EMPTY)
     private val alwaysShowFeatureFlow = MutableStateFlow<String?>(null)
     private val isIncognitoModeFlow = MutableStateFlow(false)
+    private val isPredictionSuppressedFlow = MutableStateFlow(false)
+    private val isAiDisabledForFieldFlow = MutableStateFlow(false)
+    private val disabledFeatureIdsFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val inlineSuggestionViewsFlow = MutableStateFlow<List<View>>(emptyList())
+    private val acceptsGifFlow = MutableStateFlow(false)
+    private val acceptsStickerFlow = MutableStateFlow(false)
+
+    // Offline CJK Composition Engines
+    private val hangulComposer = HangulComposer()
+    private val romajiKanaEngine = RomajiKanaEngine()
+    private val pinyinEngine = PinyinEngine()
+    private var loadedLettersXml: Int = 0
+    private var loadedHeightScale: String = "NORMAL"
 
     // Sub-Screen Reactive Data Flows
     private val autoTextListFlow = MutableStateFlow<List<AutoTextEntity>>(emptyList())
@@ -134,7 +243,7 @@ class KeyboardIME : BaseKeyboardIME() {
     // AI Assistant & Voice Typing State Flows (Tier 3)
     private sealed interface AiInputSource {
         data object SelectedText : AiInputSource
-        data class BeforeCursor(val rawLength: Int) : AiInputSource
+        data class AroundCursor(val beforeLength: Int, val afterLength: Int) : AiInputSource
         data object Clipboard : AiInputSource
         data object None : AiInputSource
     }
@@ -175,6 +284,8 @@ class KeyboardIME : BaseKeyboardIME() {
     private var mainKeyboardInstance: MainKeyboard? = null
     private val currentKeyboardFlow = MutableStateFlow<ItemMainKeyboard?>(null)
     private var keyConsumer: ((Int, Boolean) -> Boolean)? = null
+    private val imeNavBarHeightPxFlow = MutableStateFlow(0)
+    private var decorLayoutListener: android.view.ViewTreeObserver.OnGlobalLayoutListener? = null
 
     // Gesture Glide Typing & Swipe Shortcuts State Flows
     private val isGestureTypingEnabledFlow = MutableStateFlow(false)
@@ -201,21 +312,43 @@ class KeyboardIME : BaseKeyboardIME() {
         activeLanguageFlow.value = keyboardUtil.getActiveLanguage()
         isGestureTypingEnabledFlow.value = keyboardUtil.isGestureTypingEnabled()
         isSwipeShortcutsEnabledFlow.value = keyboardUtil.isGestureSwipeShortcutsEnabled()
-        loadAutoText()
 
-        val isClipboardActive = keyboardUtil.isClipboardEnabled()
-        if (isClipboardActive) {
-            loadClipboardItems()
-            try {
-                clipboardManager?.addPrimaryClipChangedListener(clipChangedListener)
-            } catch (_: Exception) {}
-            checkAndCaptureClipboard()
+        val currentHeightScale = keyboardUtil.getHeightScale()
+        heightScaleFlow.value = currentHeightScale
+        val targetXml = getKeyboardLayoutXML()
+        if (keyboardMode == KEYBOARD_LETTERS && (targetXml != loadedLettersXml || currentHeightScale != loadedHeightScale)) {
+            loadedLettersXml = targetXml
+            loadedHeightScale = currentHeightScale
+            val editorInfo = currentInputEditorInfo
+            val forceAscii = ((editorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
+            val xmlToLoad = if (forceAscii) getAsciiKeyboardLayoutXML() else targetXml
+            keyboard = ItemMainKeyboard(this, xmlToLoad, enterKeyType, getHeightMultiplier()).apply {
+                configureForInputType(editorInfo?.inputType ?: 0)
+            }
+            initialSetupKeyboard()
+            updateShiftKeyState()
+        }
+
+        if (isDeviceUnlocked()) {
+            loadAutoText()
+            val isClipboardActive = keyboardUtil.isClipboardEnabled()
+            if (isClipboardActive) {
+                loadClipboardItems()
+                try {
+                    clipboardManager?.addPrimaryClipChangedListener(clipChangedListener)
+                } catch (_: Exception) {}
+                checkAndCaptureClipboard()
+            } else {
+                recentClipFlow.value = null
+                clipboardItemsFlow.value = emptyList()
+                try {
+                    clipboardManager?.removePrimaryClipChangedListener(clipChangedListener)
+                } catch (_: Exception) {}
+            }
         } else {
+            autoTextListFlow.value = emptyList()
             recentClipFlow.value = null
             clipboardItemsFlow.value = emptyList()
-            try {
-                clipboardManager?.removePrimaryClipChangedListener(clipChangedListener)
-            } catch (_: Exception) {}
         }
 
         val alwaysShowId = keyboardUtil.getAlwaysShowFeature()
@@ -231,11 +364,19 @@ class KeyboardIME : BaseKeyboardIME() {
         } else {
             showMainKeyboard()
         }
+
+        val info = currentInputEditorInfo
+        val hasEditableImeField = info != null &&
+            info.inputType != android.text.InputType.TYPE_NULL &&
+            !KeyboardPrivacyHelper.isIncognitoOrPassword(info) &&
+            currentInputConnection != null
+        voiceTargetBridge.registerImeBridge(imeVoiceBridge, hasEditableImeField)
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
         stopVoiceTyping()
+        voiceTargetBridge.registerImeBridge(null, false)
         imeLifecycleOwner.onPause()
         imeLifecycleOwner.onStop()
         autoTextJob?.cancel()
@@ -247,16 +388,96 @@ class KeyboardIME : BaseKeyboardIME() {
         } catch (_: Exception) {}
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val editorInfo = currentInputEditorInfo
+        val targetXml = when (keyboardMode) {
+            KEYBOARD_NUMBER -> com.frogobox.libkeyboard.R.xml.keys_number
+            KEYBOARD_PHONE -> com.frogobox.libkeyboard.R.xml.keys_phone
+            KEYBOARD_SYMBOLS -> com.frogobox.libkeyboard.R.xml.keys_symbols
+            KEYBOARD_SYMBOLS_SHIFT -> com.frogobox.libkeyboard.R.xml.keys_symbols_shift
+            else -> {
+                val forceAscii = ((editorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
+                if (forceAscii) getAsciiKeyboardLayoutXML() else getKeyboardLayoutXML()
+            }
+        }
+        val prevShift = keyboard?.mShiftState ?: ItemMainKeyboard.SHIFT_OFF
+        keyboard = ItemMainKeyboard(this, targetXml, enterKeyType, getHeightMultiplier()).apply {
+            configureForInputType(editorInfo?.inputType ?: 0)
+            mShiftState = prevShift
+        }
+        initialSetupKeyboard()
+        updateShiftKeyState()
+        window?.window?.decorView?.let { decor ->
+            val navH = findImeNavigationBarFrameHeight(decor)
+            if (imeNavBarHeightPxFlow.value != navH) {
+                imeNavBarHeightPxFlow.value = navH
+            }
+        }
+    }
+
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    override fun getHeightMultiplier(): Float {
+        return com.frogobox.appkeyboard.util.KeyboardHeightHelper.HeightScale.fromString(
+            keyboardUtil.getHeightScale()
+        ).scaleFactor
+    }
+
+    override fun shouldAllowDoubleSpacePeriod(): Boolean {
+        return super.shouldAllowDoubleSpacePeriod() &&
+            !isIncognitoModeFlow.value &&
+            keyboardUtil.isSmartPunctuationEnabled()
+    }
+
+    override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
+        super.onCurrentInputMethodSubtypeChanged(newSubtype)
+        val localeTag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            newSubtype?.languageTag?.ifBlank { newSubtype.locale } ?: newSubtype?.locale
+        } else {
+            @Suppress("DEPRECATION")
+            newSubtype?.locale
+        } ?: return
+        val xmlRes = keyboardUtil.resolveLayoutXmlForLocale(localeTag) ?: return
+        if (xmlRes != keyboardUtil.getKeyboardLayoutXml()) {
+            keyboardUtil.setKeyboardLayoutXml(xmlRes)
+            loadedLettersXml = xmlRes
+            if (keyboardMode == KEYBOARD_LETTERS) {
+                val editorInfo = currentInputEditorInfo
+                val forceAscii = ((editorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
+                val target = if (forceAscii) getAsciiKeyboardLayoutXML() else xmlRes
+                keyboard = ItemMainKeyboard(this, target, enterKeyType, getHeightMultiplier()).apply {
+                    configureForInputType(editorInfo?.inputType ?: 0)
+                }
+                initialSetupKeyboard()
+                updateShiftKeyState()
+            }
+        }
+    }
+
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        if (!restarting) {
+            resetTransientInputState()
+        }
+        loadedLettersXml = getKeyboardLayoutXML()
+        loadedHeightScale = keyboardUtil.getHeightScale()
         super.onStartInput(attribute, restarting)
-        updateIncognitoState(attribute)
+        updateFieldRestrictions(attribute)
+        if ((attribute == null || attribute.inputType == android.text.InputType.TYPE_NULL) && isInputViewShown) {
+            requestHideSelf(0)
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        updateIncognitoState(info)
+        if (!restarting) {
+            resetTransientInputState()
+        }
+        updateFieldRestrictions(info)
+        val hasEditableImeField = info != null &&
+            info.inputType != android.text.InputType.TYPE_NULL &&
+            !KeyboardPrivacyHelper.isIncognitoOrPassword(info)
+        voiceTargetBridge.registerImeBridge(imeVoiceBridge, hasEditableImeField)
         isFloatingModeFlow.value = keyboardUtil.isFloatingModeEnabled()
         heightScaleFlow.value = keyboardUtil.getHeightScale()
         bottomChinOffsetFlow.value = keyboardUtil.getBottomChinOffset()
@@ -265,6 +486,7 @@ class KeyboardIME : BaseKeyboardIME() {
         val enterResourceId = when (enterKeyType) {
             EditorInfo.IME_ACTION_SEARCH -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_search
             EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_GO -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_arrow_right
+            EditorInfo.IME_ACTION_PREVIOUS -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_arrow_left
             EditorInfo.IME_ACTION_SEND -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_send
             EditorInfo.IME_ACTION_DONE -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_done
             else -> com.frogobox.libkeyboard.R.drawable.ic_keyboard_enter
@@ -273,28 +495,140 @@ class KeyboardIME : BaseKeyboardIME() {
             enterKey.icon = androidx.core.content.res.ResourcesCompat.getDrawable(resources, enterResourceId, theme)
             invalidateAllKeys()
         }
+        if (isDeviceUnlocked() && keyboardUtil.isClipboardEnabled()) {
+            checkAndCaptureClipboard()
+            if (recentClipFlow.value == null) {
+                serviceScope.launch {
+                    kotlinx.coroutines.delay(160L)
+                    checkAndCaptureClipboard()
+                }
+            }
+        }
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        resetTransientInputState()
+        inlineSuggestionViewsFlow.value = emptyList()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        resetTransientInputState()
         isIncognitoModeFlow.value = false
+        inlineSuggestionViewsFlow.value = emptyList()
         stopVoiceTyping()
+        voiceTargetBridge.registerImeBridge(null, false)
     }
 
-    private fun updateIncognitoState(info: EditorInfo?) {
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        return runCatching {
+            val density = resources.displayMetrics.density
+            val minWidth = (48 * density).toInt()
+            val maxWidth = (280 * density).toInt()
+            val minHeight = (32 * density).toInt()
+            val maxHeight = (44 * density).toInt()
+            val spec = InlinePresentationSpec.Builder(
+                Size(minWidth, minHeight),
+                Size(maxWidth, maxHeight)
+            ).setStyle(Bundle.EMPTY).build()
+            InlineSuggestionsRequest.Builder(listOf(spec))
+                .setMaxSuggestionCount(5)
+                .build()
+        }.getOrNull()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val suggestions = response.inlineSuggestions
+        if (suggestions.isEmpty()) {
+            inlineSuggestionViewsFlow.value = emptyList()
+            return true
+        }
+        val density = resources.displayMetrics.density
+        val size = Size((140 * density).toInt(), (40 * density).toInt())
+        val executor = ContextCompat.getMainExecutor(this)
+        val collected = mutableListOf<View>()
+        val total = suggestions.size
+        var completed = 0
+        suggestions.forEach { inlineSuggestion ->
+            runCatching {
+                inlineSuggestion.inflate(this, size, executor) { inflatedView ->
+                    if (inflatedView != null) {
+                        collected.add(inflatedView)
+                    }
+                    completed++
+                    if (completed >= total) {
+                        inlineSuggestionViewsFlow.value = collected.toList()
+                    }
+                }
+            }.onFailure {
+                completed++
+                if (completed >= total) {
+                    inlineSuggestionViewsFlow.value = collected.toList()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun resetTransientInputState() {
+        suggestionJob?.cancel()
+        suggestionResultFlow.value = SuggestionResult.EMPTY
+        isSuggestionVisibleFlow.value = false
+        textExpansionMatchFlow.value = null
+        mathCalculationResultFlow.value = null
+        lastAutoCorrection = null
+        lastGestureWord = null
+        isSelectionModeFlow.value = false
+        selectionAnchor = -1
+        undoStack.clear()
+        redoStack.clear()
+        hangulComposer.reset()
+        romajiKanaEngine.reset()
+        pinyinEngine.reset()
+    }
+
+    private fun updateFieldRestrictions(info: EditorInfo?) {
         val isIncognito = KeyboardPrivacyHelper.isIncognitoOrPassword(info)
+        val disablePredictions = KeyboardPrivacyHelper.shouldDisablePredictions(info)
+        val disableAi = KeyboardPrivacyHelper.shouldDisableAiAssistant(info)
+
         isIncognitoModeFlow.value = isIncognito
-        if (isIncognito) {
+        isPredictionSuppressedFlow.value = disablePredictions
+        isAiDisabledForFieldFlow.value = disableAi
+
+        val disabled = mutableSetOf<String>()
+        if (disablePredictions) {
+            disabled.add(KeyboardFeatureType.SUGGESTION.id)
             suggestionJob?.cancel()
             suggestionResultFlow.value = SuggestionResult.EMPTY
             isSuggestionVisibleFlow.value = false
+            textExpansionMatchFlow.value = null
+            mathCalculationResultFlow.value = null
+        }
+        if (disableAi) {
+            disabled.add(KeyboardFeatureType.AI_ASSISTANT.id)
+            if (activePanelStateFlow.value == KeyboardPanelState.AI_ASSISTANT) {
+                showMainKeyboard()
+            }
+        }
+        disabledFeatureIdsFlow.value = disabled
+
+        if (isIncognito) {
             recentClipFlow.value = null
         }
+
+        acceptsGifFlow.value = com.frogobox.appkeyboard.util.KeyboardRichMediaHelper.isMimeTypeSupported(info, "image/gif")
+        acceptsStickerFlow.value = com.frogobox.appkeyboard.util.KeyboardRichMediaHelper.isMimeTypeSupported(info, "image/webp") ||
+            com.frogobox.appkeyboard.util.KeyboardRichMediaHelper.isMimeTypeSupported(info, "image/png")
     }
 
     override fun onDestroy() {
         voiceTypingHelper?.destroy()
         voiceTypingHelper = null
+        voiceTargetBridge.registerImeBridge(null, false)
         super.onDestroy()
         autoTextJob?.cancel()
         suggestionJob?.cancel()
@@ -303,6 +637,14 @@ class KeyboardIME : BaseKeyboardIME() {
         try {
             clipboardManager?.removePrimaryClipChangedListener(clipChangedListener)
         } catch (_: Exception) {}
+        decorLayoutListener?.let { listener ->
+            window?.window?.decorView?.viewTreeObserver?.let { vto ->
+                if (vto.isAlive) {
+                    vto.removeOnGlobalLayoutListener(listener)
+                }
+            }
+        }
+        decorLayoutListener = null
         serviceJob.cancelChildren()
         imeLifecycleOwner.onDestroy()
         mainKeyboardInstance = null
@@ -311,6 +653,7 @@ class KeyboardIME : BaseKeyboardIME() {
     }
 
     override fun onCreateInputView(): View {
+        window?.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         setupBinding()
         initCurrentInputConnection()
         initView()
@@ -368,6 +711,12 @@ class KeyboardIME : BaseKeyboardIME() {
                     val errorMsg by imeErrorMessageFlow.collectAsState()
                     val isGestureTypingEnabled by isGestureTypingEnabledFlow.collectAsState()
                     val isSwipeShortcutsEnabled by isSwipeShortcutsEnabledFlow.collectAsState()
+                    val isPredictionSuppressed by isPredictionSuppressedFlow.collectAsState()
+                    val disabledFeatureIds by disabledFeatureIdsFlow.collectAsState()
+                    val inlineSuggestionViews by inlineSuggestionViewsFlow.collectAsState()
+                    val acceptsGif by acceptsGifFlow.collectAsState()
+                    val acceptsSticker by acceptsStickerFlow.collectAsState()
+                    val imeNavBarHeightPx by imeNavBarHeightPxFlow.collectAsState()
 
                     KeyboardImeRootScreen(
                         activePanelState = activePanel,
@@ -517,7 +866,7 @@ class KeyboardIME : BaseKeyboardIME() {
                         voiceStatusText = voiceStatusText,
                         voiceErrorMessage = voiceErrorMessage,
                         onStopVoiceTyping = {
-                            stopVoiceTyping()
+                            finishVoiceTyping()
                         },
                         onCloseVoiceTyping = {
                             stopVoiceTyping()
@@ -554,7 +903,16 @@ class KeyboardIME : BaseKeyboardIME() {
                             hasImeErrorFlow.value = false
                             imeErrorMessageFlow.value = null
                             activePanelStateFlow.value = KeyboardPanelState.MAIN
-                        }
+                        },
+                        disabledFeatureIds = disabledFeatureIds,
+                        isPredictionSuppressed = isPredictionSuppressed,
+                        inlineSuggestionViews = inlineSuggestionViews,
+                        acceptsGif = acceptsGif,
+                        acceptsSticker = acceptsSticker,
+                        onRichMediaClicked = { asset ->
+                            commitBundledRichMedia(asset)
+                        },
+                        imeNavBarHeightPx = imeNavBarHeightPx
                     )
                 }
             }
@@ -564,9 +922,41 @@ class KeyboardIME : BaseKeyboardIME() {
             decor.setViewTreeLifecycleOwner(imeLifecycleOwner)
             decor.setViewTreeViewModelStoreOwner(imeLifecycleOwner)
             decor.setViewTreeSavedStateRegistryOwner(imeLifecycleOwner)
+            decorLayoutListener?.let { prev ->
+                if (decor.viewTreeObserver.isAlive) {
+                    decor.viewTreeObserver.removeOnGlobalLayoutListener(prev)
+                }
+            }
+            val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                val navH = findImeNavigationBarFrameHeight(decor)
+                if (imeNavBarHeightPxFlow.value != navH) {
+                    imeNavBarHeightPxFlow.value = navH
+                }
+            }
+            decorLayoutListener = listener
+            decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+            decor.post {
+                val navH = findImeNavigationBarFrameHeight(decor)
+                if (imeNavBarHeightPxFlow.value != navH) {
+                    imeNavBarHeightPxFlow.value = navH
+                }
+            }
         }
 
         return composeView
+    }
+
+    private fun findImeNavigationBarFrameHeight(root: View): Int {
+        if (root.javaClass.simpleName == "NavigationBarFrame" && root.visibility == View.VISIBLE) {
+            return root.height
+        }
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val h = findImeNavigationBarFrameHeight(root.getChildAt(i))
+                if (h > 0) return h
+            }
+        }
+        return 0
     }
 
     override fun initialSetupKeyboard() {
@@ -670,8 +1060,41 @@ class KeyboardIME : BaseKeyboardIME() {
         com.frogobox.libkeyboard.util.GestureTypingHelper.addVocabulary(suggestionEngine.getAllWords())
         setupTheme()
         setupFeatureKeyboard()
-        loadAutoText()
+        if (isDeviceUnlocked()) {
+            loadAutoText()
+        }
         openEmojiPalette()
+    }
+
+    private fun isDeviceUnlocked(): Boolean {
+        return DirectBootSafePreferenceDelegates.isUserUnlocked(this)
+    }
+
+    private fun activeCjkLayout(): Int? {
+        if (keyboardMode != KEYBOARD_LETTERS) return null
+        val forceAscii = ((currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
+        if (forceAscii) return null
+        val xml = getKeyboardLayoutXML()
+        return when (xml) {
+            com.frogobox.libkeyboard.R.xml.keys_letters_korean,
+            com.frogobox.libkeyboard.R.xml.keys_letters_japanese,
+            com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> xml
+            else -> null
+        }
+    }
+
+    private fun updateCjkSuggestionStrip(candidates: List<String>) {
+        if (isPredictionSuppressedFlow.value || candidates.isEmpty()) {
+            suggestionResultFlow.value = SuggestionResult.EMPTY
+            isSuggestionVisibleFlow.value = false
+            return
+        }
+        suggestionResultFlow.value = SuggestionResult(
+            userWord = candidates.getOrNull(0) ?: "",
+            predictedWord = candidates.getOrNull(1) ?: candidates.getOrNull(0) ?: "",
+            autoCorrectWord = candidates.getOrNull(2) ?: ""
+        )
+        isSuggestionVisibleFlow.value = true
     }
 
     // Auto-Correction State & Single-Tap Undo (Gboard Parity)
@@ -681,6 +1104,20 @@ class KeyboardIME : BaseKeyboardIME() {
         val timestamp: Long
     )
     private var lastAutoCorrection: AutoCorrectionRecord? = null
+
+    override fun onText(text: String) {
+        val ic = getActiveInputConnection()
+        hangulComposer.commit(ic)
+        if (romajiKanaEngine.isComposing()) {
+            romajiKanaEngine.commit(ic)
+            updateCjkSuggestionStrip(emptyList())
+        }
+        if (pinyinEngine.isComposing()) {
+            pinyinEngine.commitTopCandidate(ic)
+            updateCjkSuggestionStrip(emptyList())
+        }
+        super.onText(text)
+    }
 
     override fun onKey(code: Int) {
         val kb = keyboard
@@ -694,6 +1131,136 @@ class KeyboardIME : BaseKeyboardIME() {
         }
 
         val ic = getActiveInputConnection() ?: return
+
+        val cjkLayout = activeCjkLayout()
+        if (cjkLayout != null) {
+            when (code) {
+                ItemMainKeyboard.KEYCODE_DELETE -> {
+                    val handled = when (cjkLayout) {
+                        com.frogobox.libkeyboard.R.xml.keys_letters_korean -> hangulComposer.handleBackspace(ic)
+                        com.frogobox.libkeyboard.R.xml.keys_letters_japanese -> {
+                            val res = romajiKanaEngine.handleBackspace(ic)
+                            if (res) updateCjkSuggestionStrip(romajiKanaEngine.getCandidates())
+                            res
+                        }
+                        com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> {
+                            val res = pinyinEngine.handleBackspace(ic)
+                            if (res) updateCjkSuggestionStrip(pinyinEngine.getCandidates())
+                            res
+                        }
+                        else -> false
+                    }
+                    if (handled) {
+                        lastAutoCorrection = null
+                        lastGestureWord = null
+                        return
+                    }
+                }
+                ItemMainKeyboard.KEYCODE_SPACE -> {
+                    when (cjkLayout) {
+                        com.frogobox.libkeyboard.R.xml.keys_letters_korean -> {
+                            if (hangulComposer.isComposing()) {
+                                hangulComposer.commit(ic)
+                            }
+                            ic.commitText(" ", 1)
+                            updateShiftKeyState()
+                            return
+                        }
+                        com.frogobox.libkeyboard.R.xml.keys_letters_japanese -> {
+                            if (romajiKanaEngine.isComposing()) {
+                                val top = romajiKanaEngine.getCandidates().firstOrNull()
+                                if (top != null) {
+                                    romajiKanaEngine.commitCandidate(top, ic)
+                                } else {
+                                    romajiKanaEngine.commit(ic)
+                                }
+                                updateCjkSuggestionStrip(emptyList())
+                                return
+                            }
+                            ic.commitText(" ", 1)
+                            return
+                        }
+                        com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> {
+                            if (pinyinEngine.isComposing()) {
+                                pinyinEngine.commitTopCandidate(ic)
+                                updateCjkSuggestionStrip(emptyList())
+                                return
+                            }
+                            ic.commitText(" ", 1)
+                            return
+                        }
+                    }
+                }
+                ItemMainKeyboard.KEYCODE_ENTER -> {
+                    when (cjkLayout) {
+                        com.frogobox.libkeyboard.R.xml.keys_letters_korean -> hangulComposer.commit(ic)
+                        com.frogobox.libkeyboard.R.xml.keys_letters_japanese -> {
+                            if (romajiKanaEngine.isComposing()) {
+                                romajiKanaEngine.commit(ic)
+                                updateCjkSuggestionStrip(emptyList())
+                                return
+                            }
+                        }
+                        com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> {
+                            if (pinyinEngine.isComposing()) {
+                                pinyinEngine.commitTopCandidate(ic)
+                                updateCjkSuggestionStrip(emptyList())
+                                return
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    if (code > 0) {
+                        val ch = code.toChar()
+                        val handled = when (cjkLayout) {
+                            com.frogobox.libkeyboard.R.xml.keys_letters_korean -> hangulComposer.processChar(ch, isShifted, ic)
+                            com.frogobox.libkeyboard.R.xml.keys_letters_japanese -> {
+                                val consumed = romajiKanaEngine.processChar(ch, ic)
+                                updateCjkSuggestionStrip(if (consumed) romajiKanaEngine.getCandidates() else emptyList())
+                                consumed
+                            }
+                            com.frogobox.libkeyboard.R.xml.keys_letters_chinese -> {
+                                val consumed = pinyinEngine.processChar(ch, ic)
+                                updateCjkSuggestionStrip(if (consumed) pinyinEngine.getCandidates() else emptyList())
+                                consumed
+                            }
+                            else -> false
+                        }
+                        if (handled) {
+                            if (kb?.mShiftState == ItemMainKeyboard.SHIFT_ON_ONE_CHAR) {
+                                kb.mShiftState = ItemMainKeyboard.SHIFT_OFF
+                                invalidateAllKeys()
+                            }
+                            return
+                        }
+                    } else if (code != ItemMainKeyboard.KEYCODE_SHIFT) {
+                        hangulComposer.commit(ic)
+                        if (romajiKanaEngine.isComposing()) {
+                            romajiKanaEngine.commit(ic)
+                            updateCjkSuggestionStrip(emptyList())
+                        }
+                        if (pinyinEngine.isComposing()) {
+                            pinyinEngine.commitTopCandidate(ic)
+                            updateCjkSuggestionStrip(emptyList())
+                        }
+                    }
+                }
+            }
+        }
+
+        val editorInfo = currentInputEditorInfo
+        val inputType = editorInfo?.inputType ?: 0
+        val inputClass = inputType and android.text.InputType.TYPE_MASK_CLASS
+        val variation = inputType and android.text.InputType.TYPE_MASK_VARIATION
+        val isEmailOrUri = inputClass == android.text.InputType.TYPE_CLASS_TEXT && (
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI
+        )
+        val isPredictionSuppressed = isIncognitoModeFlow.value ||
+            isPredictionSuppressedFlow.value ||
+            KeyboardPrivacyHelper.shouldDisablePredictions(editorInfo)
 
         // 0. Single-Tap Backspace Undo for Gesture Glide Typing (Gboard Parity)
         if (code == ItemMainKeyboard.KEYCODE_DELETE) {
@@ -728,10 +1295,12 @@ class KeyboardIME : BaseKeyboardIME() {
                     ic.deleteSurroundingText(expectedSuffix.length, 0)
                     ic.commitText(record.original, 1)
                     lastAutoCorrection = null
-                    if (keyboardUtil.isSuggestionEnabled() && !isIncognitoModeFlow.value) {
+                    if (keyboardUtil.isSuggestionEnabled() && !isPredictionSuppressed) {
+                        val forceAllCaps = ((inputType and android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0) ||
+                            (kb?.mShiftState == ItemMainKeyboard.SHIFT_ON_PERMANENT)
                         suggestionJob?.cancel()
                         suggestionJob = serviceScope.launch(Dispatchers.Default) {
-                            val suggestions = suggestionEngine.getSuggestions(record.original)
+                            val suggestions = suggestionEngine.getSuggestions(record.original, forceAllCaps = forceAllCaps)
                             withContext(Dispatchers.Main) {
                                 suggestionResultFlow.value = suggestions
                                 isSuggestionVisibleFlow.value = true
@@ -746,21 +1315,7 @@ class KeyboardIME : BaseKeyboardIME() {
 
         // 2. Spacebar Auto-Correction & Smart Punctuation (Double-Space Period)
         if (code == ItemMainKeyboard.KEYCODE_SPACE) {
-            val editorInfo = currentInputEditorInfo
-            val inputType = editorInfo?.inputType ?: 0
-            val inputClass = inputType and android.text.InputType.TYPE_MASK_CLASS
-            val variation = inputType and android.text.InputType.TYPE_MASK_VARIATION
-            val isSensitiveOrNumeric = isIncognitoModeFlow.value ||
-                    (inputClass == android.text.InputType.TYPE_CLASS_NUMBER) ||
-                    (inputClass == android.text.InputType.TYPE_CLASS_PHONE) ||
-                    (inputClass == android.text.InputType.TYPE_CLASS_DATETIME) ||
-                    (inputClass == android.text.InputType.TYPE_CLASS_TEXT && (
-                        variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                        variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                        variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-                        variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
-                        variation == android.text.InputType.TYPE_TEXT_VARIATION_URI
-                    ))
+            val isSensitiveOrNumeric = isPredictionSuppressed || isEmailOrUri
 
             // Smart Punctuation: Double-Space Period
             if (keyboardUtil.isSmartPunctuationEnabled() && !isSensitiveOrNumeric) {
@@ -822,7 +1377,9 @@ class KeyboardIME : BaseKeyboardIME() {
         onKeyExt(code, ic)
 
         // Auto-Capitalization after sentence boundary
-        if (keyboardUtil.isSmartPunctuationEnabled() && kb != null && kb.mShiftState == ItemMainKeyboard.SHIFT_OFF) {
+        if (keyboardUtil.isSmartPunctuationEnabled() &&
+            KeyboardPrivacyHelper.isAutoCapitalizationAllowed(currentInputEditorInfo) &&
+            kb != null && kb.mShiftState == ItemMainKeyboard.SHIFT_OFF) {
             val textBefore = ic.getTextBeforeCursor(20, 0)
             if (com.frogobox.appkeyboard.util.SmartPunctuationHelper.shouldAutoCapitalize(textBefore)) {
                 kb.mShiftState = ItemMainKeyboard.SHIFT_ON_ONE_CHAR
@@ -830,7 +1387,7 @@ class KeyboardIME : BaseKeyboardIME() {
             }
         }
 
-        if (keyboardUtil.isSuggestionEnabled() && !isIncognitoModeFlow.value) {
+        if (keyboardUtil.isSuggestionEnabled() && !isPredictionSuppressed) {
             // Check Smart Math Calculator
             if (keyboardUtil.isSmartCalculatorEnabled()) {
                 val textBeforeCursor = ic.getTextBeforeCursor(40, 0)?.toString()
@@ -845,12 +1402,20 @@ class KeyboardIME : BaseKeyboardIME() {
                 val expansion = com.frogobox.appkeyboard.util.InlineTextExpanderHelper.findExpansion(word, autoTextListFlow.value)
                 textExpansionMatchFlow.value = expansion
 
+                val forceAllCaps = ((inputType and android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0) ||
+                    (kb?.mShiftState == ItemMainKeyboard.SHIFT_ON_PERMANENT)
+
                 suggestionJob?.cancel()
                 suggestionJob = serviceScope.launch(Dispatchers.Default) {
-                    val baseSuggestions = suggestionEngine.getSuggestions(word)
-                    val userSuggestions = if (keyboardUtil.isUserDictionaryLearningEnabled()) {
+                    val baseSuggestions = suggestionEngine.getSuggestions(word, forceAllCaps = forceAllCaps)
+                    val rawUserSuggestions = if (keyboardUtil.isUserDictionaryLearningEnabled()) {
                         com.frogobox.appkeyboard.util.UserDictionaryHelper.getSuggestions(this@KeyboardIME, word, limit = 2)
                     } else emptyList()
+                    val userSuggestions = if (forceAllCaps) {
+                        rawUserSuggestions.map { it.uppercase() }
+                    } else {
+                        rawUserSuggestions
+                    }
 
                     val mergedPredicted = if (userSuggestions.isNotEmpty()) {
                         userSuggestions.first()
@@ -867,14 +1432,42 @@ class KeyboardIME : BaseKeyboardIME() {
             } else {
                 textExpansionMatchFlow.value = null
                 suggestionJob?.cancel()
-                suggestionResultFlow.value = SuggestionResult.EMPTY
-                if (code == ItemMainKeyboard.KEYCODE_SPACE ||
-                    code == ItemMainKeyboard.KEYCODE_ENTER ||
-                    code == ItemMainKeyboard.KEYCODE_DELETE) {
-                    isSuggestionVisibleFlow.value = false
+                val isLatinLanguage = activeLanguageFlow.value in setOf("EN", "ID", "ES", "FR", "DE", "IT", "PT", "NL")
+                val beforeForNextWord = if (code == ItemMainKeyboard.KEYCODE_SPACE && isLatinLanguage) {
+                    ic.getTextBeforeCursor(120, 0)?.toString().orEmpty()
+                } else ""
+                if (beforeForNextWord.isNotBlank()) {
+                    val forceAllCaps = ((inputType and android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0) ||
+                        (kb?.mShiftState == ItemMainKeyboard.SHIFT_ON_PERMANENT)
+                    suggestionJob = serviceScope.launch(Dispatchers.Default) {
+                        val nextWords = suggestionEngine.predictNextWords(beforeForNextWord, forceAllCaps = forceAllCaps)
+                        withContext(Dispatchers.Main) {
+                            if (nextWords.isNotEmpty()) {
+                                suggestionResultFlow.value = SuggestionResult(
+                                    userWord = nextWords.getOrNull(1) ?: "",
+                                    predictedWord = nextWords.getOrNull(0) ?: "",
+                                    autoCorrectWord = nextWords.getOrNull(2) ?: ""
+                                )
+                                isSuggestionVisibleFlow.value = true
+                            } else {
+                                suggestionResultFlow.value = SuggestionResult.EMPTY
+                                isSuggestionVisibleFlow.value = false
+                            }
+                        }
+                    }
+                } else {
+                    suggestionResultFlow.value = SuggestionResult.EMPTY
+                    if (code == ItemMainKeyboard.KEYCODE_SPACE ||
+                        code == ItemMainKeyboard.KEYCODE_ENTER ||
+                        code == ItemMainKeyboard.KEYCODE_DELETE) {
+                        isSuggestionVisibleFlow.value = false
+                    }
                 }
             }
         } else {
+            suggestionJob?.cancel()
+            suggestionResultFlow.value = SuggestionResult.EMPTY
+            isSuggestionVisibleFlow.value = false
             textExpansionMatchFlow.value = null
             mathCalculationResultFlow.value = null
         }
@@ -929,7 +1522,10 @@ class KeyboardIME : BaseKeyboardIME() {
         lastGestureWord = formattedWord
 
         // Populate alternative candidate suggestions into the suggestion strip
-        if (keyboardUtil.isSuggestionEnabled() && suggestions.isNotEmpty()) {
+        val isSuppressed = isIncognitoModeFlow.value ||
+            isPredictionSuppressedFlow.value ||
+            KeyboardPrivacyHelper.shouldDisablePredictions(currentInputEditorInfo)
+        if (keyboardUtil.isSuggestionEnabled() && !isSuppressed && suggestions.isNotEmpty()) {
             val primary = suggestions.firstOrNull() ?: word
             val secondary = suggestions.getOrNull(1) ?: ""
             val tertiary = suggestions.getOrNull(2) ?: ""
@@ -942,7 +1538,7 @@ class KeyboardIME : BaseKeyboardIME() {
         }
 
         // Learn the committed word if user dictionary learning is enabled
-        if (keyboardUtil.isUserDictionaryLearningEnabled() && !isIncognitoModeFlow.value) {
+        if (keyboardUtil.isUserDictionaryLearningEnabled() && !isSuppressed) {
             com.frogobox.appkeyboard.util.UserDictionaryHelper.learnWord(
                 this@KeyboardIME,
                 word,
@@ -1009,40 +1605,50 @@ class KeyboardIME : BaseKeyboardIME() {
     }
 
     private fun handleCandidateSelected(selectedWord: String) {
-        val ic = getActiveInputConnection()
-        if (ic != null) {
-            val gestureWord = lastGestureWord
-            if (gestureWord != null) {
-                val expectedWithSpace = "$gestureWord "
-                val textBefore = ic.getTextBeforeCursor(expectedWithSpace.length, 0)?.toString() ?: ""
-                if (textBefore == expectedWithSpace) {
-                    ic.deleteSurroundingText(expectedWithSpace.length, 0)
-                } else if (textBefore.endsWith(gestureWord)) {
-                    ic.deleteSurroundingText(gestureWord.length, 0)
-                } else {
-                    val currentWord = getWordBeforeCursor(ic)
-                    if (currentWord.isNotEmpty()) {
-                        ic.deleteSurroundingText(currentWord.length, 0)
-                    }
-                }
-                lastGestureWord = null
+        val ic = getActiveInputConnection() ?: return
+        if (romajiKanaEngine.isComposing()) {
+            romajiKanaEngine.commitCandidate(selectedWord, ic)
+            updateCjkSuggestionStrip(emptyList())
+            return
+        }
+        if (pinyinEngine.isComposing()) {
+            pinyinEngine.commitCandidate(selectedWord, ic)
+            updateCjkSuggestionStrip(emptyList())
+            return
+        }
+        val gestureWord = lastGestureWord
+        if (gestureWord != null) {
+            val expectedWithSpace = "$gestureWord "
+            val textBefore = ic.getTextBeforeCursor(expectedWithSpace.length, 0)?.toString() ?: ""
+            if (textBefore == expectedWithSpace) {
+                ic.deleteSurroundingText(expectedWithSpace.length, 0)
+            } else if (textBefore.endsWith(gestureWord)) {
+                ic.deleteSurroundingText(gestureWord.length, 0)
             } else {
                 val currentWord = getWordBeforeCursor(ic)
                 if (currentWord.isNotEmpty()) {
                     ic.deleteSurroundingText(currentWord.length, 0)
                 }
             }
-            ic.commitText("$selectedWord ", 1)
-            suggestionResultFlow.value = SuggestionResult.EMPTY
-            isSuggestionVisibleFlow.value = false
+            lastGestureWord = null
+        } else {
+            val currentWord = getWordBeforeCursor(ic)
+            if (currentWord.isNotEmpty()) {
+                ic.deleteSurroundingText(currentWord.length, 0)
+            }
         }
+        ic.commitText("$selectedWord ", 1)
+        suggestionResultFlow.value = SuggestionResult.EMPTY
+        isSuggestionVisibleFlow.value = false
     }
 
     private fun handleFeatureClick(feature: KeyboardFeatureModel) {
         val featureType = KeyboardFeatureType.from(feature.id)
         when (featureType) {
             KeyboardFeatureType.AUTO_TEXT -> {
-                loadAutoText()
+                if (isDeviceUnlocked()) {
+                    loadAutoText()
+                }
                 activePanelStateFlow.value = KeyboardPanelState.AUTO_TEXT
             }
 
@@ -1062,6 +1668,10 @@ class KeyboardIME : BaseKeyboardIME() {
             }
 
             KeyboardFeatureType.CLIPBOARD -> {
+                if (isDeviceUnlocked()) {
+                    loadClipboardItems()
+                    checkAndCaptureClipboard()
+                }
                 activePanelStateFlow.value = KeyboardPanelState.CLIPBOARD
             }
 
@@ -1070,13 +1680,33 @@ class KeyboardIME : BaseKeyboardIME() {
             }
 
             KeyboardFeatureType.AI_ASSISTANT -> {
+                if (isAiDisabledForFieldFlow.value) {
+                    android.widget.Toast.makeText(
+                        this,
+                        "AI Assistant is disabled for this field",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    return
+                }
                 val ic = getActiveInputConnection()
                 val selectedText = ic?.getSelectedText(0)?.toString().orEmpty()
-                val beforeCursorRaw = ic?.getTextBeforeCursor(500, 0)?.toString().orEmpty()
-                val clipText = recentClipFlow.value.orEmpty()
+                val maxChars = com.frogobox.appkeyboard.ai.UoaiPromptEngine.MAX_INPUT_CHARS
+                val beforeCursorRaw = ic?.getTextBeforeCursor(maxChars, 0)?.toString().orEmpty()
+                val afterCursorRaw = ic?.getTextAfterCursor(maxChars / 2, 0)?.toString().orEmpty()
+                val combinedDraft = (beforeCursorRaw + afterCursorRaw).take(maxChars)
+                val clipFromSystem = if (!isIncognitoModeFlow.value) {
+                    runCatching {
+                        clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    }.getOrDefault("")
+                } else ""
+                val clipText = recentClipFlow.value?.takeIf { it.isNotBlank() } ?: clipFromSystem
                 val (initialText, source, label) = when {
                     selectedText.isNotBlank() -> Triple(selectedText, AiInputSource.SelectedText, "Selected")
-                    beforeCursorRaw.isNotBlank() -> Triple(beforeCursorRaw.trim(), AiInputSource.BeforeCursor(beforeCursorRaw.length), "Draft")
+                    combinedDraft.isNotBlank() -> Triple(
+                        combinedDraft.trim(),
+                        AiInputSource.AroundCursor(beforeCursorRaw.length, afterCursorRaw.length),
+                        "Draft"
+                    )
                     clipText.isNotBlank() -> Triple(clipText.trim(), AiInputSource.Clipboard, "Clipboard")
                     else -> Triple("", AiInputSource.None, "Draft")
                 }
@@ -1093,7 +1723,9 @@ class KeyboardIME : BaseKeyboardIME() {
             }
 
             KeyboardFeatureType.VOICE_TYPING -> {
-                if (isVoiceTypingActiveFlow.value && isVoiceListeningFlow.value) {
+                if (isVoiceListeningFlow.value) {
+                    finishVoiceTyping()
+                } else if (isVoiceTypingActiveFlow.value) {
                     stopVoiceTyping()
                 } else {
                     startVoiceTyping()
@@ -1101,6 +1733,15 @@ class KeyboardIME : BaseKeyboardIME() {
             }
 
             KeyboardFeatureType.SUGGESTION -> {
+                if (isPredictionSuppressedFlow.value) {
+                    isSuggestionVisibleFlow.value = false
+                    android.widget.Toast.makeText(
+                        this,
+                        "Word suggestions are disabled for this field",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    return
+                }
                 isSuggestionVisibleFlow.value = !isSuggestionVisibleFlow.value
             }
 
@@ -1175,14 +1816,46 @@ class KeyboardIME : BaseKeyboardIME() {
                     voiceAmplitudeFlow.value = amplitude
                 }
                 onStateChanged = { state ->
-                    isVoiceListeningFlow.value = (state == VoiceTypingHelper.State.LISTENING)
-                    if (state == VoiceTypingHelper.State.IDLE) {
-                        isVoiceTypingActiveFlow.value = false
+                    isVoiceListeningFlow.value = (
+                        state == VoiceTypingHelper.State.LISTENING ||
+                        state == VoiceTypingHelper.State.INITIALIZING
+                    )
+                    when (state) {
+                        VoiceTypingHelper.State.INITIALIZING -> {
+                            voiceErrorMessageFlow.value = null
+                            isVoiceTypingActiveFlow.value = true
+                            voiceStatusTextFlow.value = "Preparing voice input..."
+                        }
+                        VoiceTypingHelper.State.LISTENING -> {
+                            voiceErrorMessageFlow.value = null
+                            isVoiceTypingActiveFlow.value = true
+                            if (voiceStatusTextFlow.value.isBlank() ||
+                                voiceStatusTextFlow.value == "Preparing voice input...") {
+                                voiceStatusTextFlow.value = "Listening..."
+                            }
+                        }
+                        VoiceTypingHelper.State.PROCESSING -> {
+                            isVoiceTypingActiveFlow.value = true
+                            if (voiceStatusTextFlow.value.isBlank() ||
+                                voiceStatusTextFlow.value == "Listening..." ||
+                                voiceStatusTextFlow.value == "Preparing voice input...") {
+                                voiceStatusTextFlow.value = "Processing speech..."
+                            }
+                        }
+                        VoiceTypingHelper.State.ERROR -> {
+                            isVoiceTypingActiveFlow.value = true
+                        }
+                        VoiceTypingHelper.State.IDLE -> {
+                            if (voiceErrorMessageFlow.value == null) {
+                                isVoiceTypingActiveFlow.value = false
+                            }
+                        }
                     }
                 }
                 onErrorOccurred = { errorMsg ->
                     voiceErrorMessageFlow.value = errorMsg
                     isVoiceListeningFlow.value = false
+                    isVoiceTypingActiveFlow.value = true
                 }
             }
         }
@@ -1192,28 +1865,196 @@ class KeyboardIME : BaseKeyboardIME() {
         if (isIncognitoModeFlow.value) {
             voiceErrorMessageFlow.value = "Voice typing is disabled in incognito mode."
             isVoiceTypingActiveFlow.value = true
+            isVoiceListeningFlow.value = false
             return
         }
-        initVoiceTypingHelper()
-        if (voiceTypingHelper?.hasPermission() == false) {
+        if (!voiceAsrCoordinator.hasRecordPermission()) {
             voiceErrorMessageFlow.value = "Microphone permission required. Opening app to grant access."
             isVoiceTypingActiveFlow.value = true
+            isVoiceListeningFlow.value = false
             startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(MainActivity.EXTRA_REQUEST_MIC_PERMISSION, true)
             })
             return
         }
+
+        val targetLanguage = keyboardUtil.getDefaultWrittenLanguage()
+        val langTag = if (targetLanguage != com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO) {
+            " • ${targetLanguage.shortLabel}"
+        } else {
+            ""
+        }
+
+        hasActiveVoiceComposing = false
+        val initBefore = getActiveInputConnection()?.getTextBeforeCursor(4, 0)?.toString()
+        voiceLeadingSpacePrefix = if (!initBefore.isNullOrEmpty() && !initBefore.last().isWhitespace() && initBefore.last() !in setOf('(', '[', '{', '"', '\'')) {
+            " "
+        } else {
+            ""
+        }
+
         voiceErrorMessageFlow.value = null
-        voiceStatusTextFlow.value = "Listening..."
+        voiceStatusTextFlow.value = "Preparing voice$langTag..."
         isVoiceTypingActiveFlow.value = true
-        val started = voiceTypingHelper?.startListening() ?: false
-        if (!started && voiceErrorMessageFlow.value == null) {
-            voiceErrorMessageFlow.value = "Failed to start voice typing."
+        isVoiceListeningFlow.value = true
+
+        imeVoiceFinalizeJob?.cancel()
+        imeVoiceFinalizeJob = null
+        imeVoiceObserverJob?.cancel()
+        imeVoiceObserverJob = serviceScope.launch {
+            voiceAsrCoordinator.stateFlow.collect { state ->
+                when (state) {
+                    is com.frogobox.appkeyboard.voice.VoiceAsrCoordinator.CaptureState.Preparing -> {
+                        voiceErrorMessageFlow.value = null
+                        isVoiceTypingActiveFlow.value = true
+                        isVoiceListeningFlow.value = true
+                        voiceStatusTextFlow.value = "${state.engineLabel}$langTag"
+                    }
+                    is com.frogobox.appkeyboard.voice.VoiceAsrCoordinator.CaptureState.Listening -> {
+                        voiceErrorMessageFlow.value = null
+                        isVoiceTypingActiveFlow.value = true
+                        isVoiceListeningFlow.value = true
+                        voiceAmplitudeFlow.value = state.amplitude
+                        voiceStatusTextFlow.value = if (state.partialText.isNotBlank()) {
+                            state.partialText
+                        } else {
+                            "Listening (${state.engineLabel}$langTag)..."
+                        }
+                    }
+                    is com.frogobox.appkeyboard.voice.VoiceAsrCoordinator.CaptureState.Transcribing -> {
+                        isVoiceTypingActiveFlow.value = true
+                        isVoiceListeningFlow.value = false
+                        voiceAmplitudeFlow.value = 0f
+                        voiceStatusTextFlow.value = "${state.engineLabel}$langTag"
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        voiceAsrCoordinator.startCapture(
+            scope = serviceScope,
+            forcePlatformFallback = false,
+            targetLanguage = targetLanguage,
+            onPartialTranscript = { liveText ->
+                updateRealtimeVoiceComposing(liveText)
+            },
+            onResult = { res ->
+                finalizeImeVoiceTranscript(res.transcript, targetLanguage)
+            },
+            onError = { errMsg, _ ->
+                clearRealtimeVoiceComposing()
+                imeVoiceObserverJob?.cancel()
+                imeVoiceObserverJob = null
+                voiceErrorMessageFlow.value = errMsg
+                isVoiceListeningFlow.value = false
+                isVoiceTypingActiveFlow.value = true
+                voiceAmplitudeFlow.value = 0f
+            }
+        )
+    }
+
+    private fun updateRealtimeVoiceComposing(liveText: String) {
+        val clean = liveText.trim()
+        if (clean.isEmpty()) return
+        val ic = getActiveInputConnection() ?: return
+        ic.setComposingText(voiceLeadingSpacePrefix + clean, 1)
+        hasActiveVoiceComposing = true
+    }
+
+    private fun clearRealtimeVoiceComposing() {
+        if (hasActiveVoiceComposing) {
+            getActiveInputConnection()?.let { ic ->
+                ic.setComposingText("", 1)
+                ic.finishComposingText()
+            }
+            hasActiveVoiceComposing = false
+        }
+    }
+
+    private fun finalizeImeVoiceTranscript(
+        rawTranscript: String,
+        targetLanguage: com.frogobox.appkeyboard.voice.WrittenLanguage
+    ) {
+        imeVoiceObserverJob?.cancel()
+        imeVoiceObserverJob = null
+        imeVoiceFinalizeJob?.cancel()
+
+        imeVoiceFinalizeJob = serviceScope.launch {
+            try {
+                val finalClean = if (targetLanguage != com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO) {
+                    voiceStatusTextFlow.value = "Writing in ${targetLanguage.shortLabel}..."
+                    voiceToneEnhancer.convertToWrittenLanguage(rawTranscript, targetLanguage)
+                } else {
+                    com.frogobox.appkeyboard.ai.UoaiProviderClient.sanitizeTranscriptionText(rawTranscript)
+                }
+
+                val ic = getActiveInputConnection()
+                if (finalClean.isNotBlank() && ic != null) {
+                    if (hasActiveVoiceComposing) {
+                        // Atomically replaces the live composing preview with clean finalized text
+                        ic.commitText(voiceLeadingSpacePrefix + finalClean, 1)
+                        hasActiveVoiceComposing = false
+                    } else {
+                        val before = ic.getTextBeforeCursor(8, 0)?.toString()
+                        val after = ic.getTextAfterCursor(8, 0)?.toString()
+                        val prepared = com.frogobox.appkeyboard.voice.TextInsertionMerger.prepareForInputConnection(
+                            before,
+                            after,
+                            finalClean
+                        )
+                        if (prepared.isNotEmpty()) {
+                            ic.commitText(prepared, 1)
+                        }
+                    }
+                } else {
+                    clearRealtimeVoiceComposing()
+                }
+            } finally {
+                isVoiceListeningFlow.value = false
+                isVoiceTypingActiveFlow.value = false
+                voiceAmplitudeFlow.value = 0f
+                voiceStatusTextFlow.value = ""
+            }
+        }
+    }
+
+    private fun finishVoiceTyping() {
+        val current = voiceAsrCoordinator.stateFlow.value
+        val targetLanguage = keyboardUtil.getDefaultWrittenLanguage()
+        if (current is com.frogobox.appkeyboard.voice.VoiceAsrCoordinator.CaptureState.Listening ||
+            current is com.frogobox.appkeyboard.voice.VoiceAsrCoordinator.CaptureState.Preparing
+        ) {
+            voiceAsrCoordinator.stopAndTranscribe(
+                onResult = { res ->
+                    finalizeImeVoiceTranscript(res.transcript, targetLanguage)
+                },
+                onError = { errMsg, _ ->
+                    clearRealtimeVoiceComposing()
+                    imeVoiceObserverJob?.cancel()
+                    imeVoiceObserverJob = null
+                    voiceErrorMessageFlow.value = errMsg
+                    isVoiceListeningFlow.value = false
+                    isVoiceTypingActiveFlow.value = true
+                    voiceAmplitudeFlow.value = 0f
+                }
+            )
+        } else {
+            stopVoiceTyping()
         }
     }
 
     private fun stopVoiceTyping() {
+        val ownsCapture = isVoiceTypingActiveFlow.value || imeVoiceObserverJob != null || imeVoiceFinalizeJob != null
+        imeVoiceObserverJob?.cancel()
+        imeVoiceObserverJob = null
+        imeVoiceFinalizeJob?.cancel()
+        imeVoiceFinalizeJob = null
+        clearRealtimeVoiceComposing()
+        if (ownsCapture) {
+            voiceAsrCoordinator.cancelCapture()
+        }
         voiceTypingHelper?.stopListening()
         isVoiceListeningFlow.value = false
         isVoiceTypingActiveFlow.value = false
@@ -1238,9 +2079,9 @@ class KeyboardIME : BaseKeyboardIME() {
                 } else {
                     when (val src = aiInputSource) {
                         AiInputSource.SelectedText -> ic.commitText(clean, 1)
-                        is AiInputSource.BeforeCursor -> {
-                            if (src.rawLength > 0) {
-                                ic.deleteSurroundingText(src.rawLength, 0)
+                        is AiInputSource.AroundCursor -> {
+                            if (src.beforeLength > 0 || src.afterLength > 0) {
+                                ic.deleteSurroundingText(src.beforeLength, src.afterLength)
                             }
                             ic.commitText(clean, 1)
                         }
@@ -1274,7 +2115,14 @@ class KeyboardIME : BaseKeyboardIME() {
         if (sourceText.isBlank() || isIncognitoModeFlow.value) return
         stopAiStreaming()
 
-        val cacheKey = "${mode.id}|${sourceText.hashCode()}|${sourceText.length}"
+        val targetLang = keyboardUtil.getDefaultWrittenLanguage()
+        val effectiveTargetLang = if (mode == com.frogobox.appkeyboard.ai.UoaiPromptEngine.AiAssistantMode.TRANSLATE) {
+            com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO
+        } else {
+            targetLang
+        }
+
+        val cacheKey = "${mode.id}|${effectiveTargetLang.id}|${sourceText.hashCode()}|${sourceText.length}"
         if (!forceRefresh) {
             val cached = aiResponseCache[cacheKey]
             if (!cached.isNullOrBlank()) {
@@ -1294,7 +2142,8 @@ class KeyboardIME : BaseKeyboardIME() {
             rawInput = sourceText,
             mode = mode,
             providerDefaultMaxTokens = connected?.defaultMaxTokens ?: 512,
-            contextWindowTokens = connected?.contextWindowTokens ?: 8192
+            contextWindowTokens = connected?.contextWindowTokens ?: 8192,
+            targetLanguage = effectiveTargetLang
         )
         val canStream = connected?.supportsStreaming != false
 
@@ -1338,7 +2187,10 @@ class KeyboardIME : BaseKeyboardIME() {
                     aiStreamedOutputFlow.value = full
                 }
 
-                val finalClean = com.frogobox.appkeyboard.ai.UoaiPromptEngine.sanitizeOutput(aiStreamedOutputFlow.value)
+                val finalClean = com.frogobox.appkeyboard.voice.WrittenLanguageEngine.postProcessForLanguage(
+                    com.frogobox.appkeyboard.ai.UoaiPromptEngine.sanitizeOutput(aiStreamedOutputFlow.value),
+                    effectiveTargetLang
+                )
                 aiStreamedOutputFlow.value = finalClean
                 if (finalClean.isNotBlank()) {
                     if (aiResponseCache.size >= 16) {
@@ -1364,6 +2216,10 @@ class KeyboardIME : BaseKeyboardIME() {
     }
 
     private fun loadAutoText() {
+        if (!isDeviceUnlocked()) {
+            autoTextListFlow.value = emptyList()
+            return
+        }
         autoTextJob?.cancel()
         autoTextJob = serviceScope.launch {
             autoTextRepository.getAutoText().collect { items ->
@@ -1394,14 +2250,23 @@ class KeyboardIME : BaseKeyboardIME() {
     }
 
     private fun checkAndCaptureClipboard() {
-        if (!keyboardUtil.isClipboardEnabled() || isIncognitoModeFlow.value) {
+        if (!isDeviceUnlocked() || !keyboardUtil.isClipboardEnabled() || isIncognitoModeFlow.value) {
             recentClipFlow.value = null
             return
         }
         val cm = clipboardManager ?: return
-        val clip = cm.primaryClip
-        if (clip != null && clip.itemCount > 0) {
-            val text = clip.getItemAt(0)?.text?.toString()?.trim()
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
+        val isSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+        } else {
+            false
+        }
+        if (isSensitive) {
+            recentClipFlow.value = null
+            return
+        }
+        if (clip.itemCount > 0) {
+            val text = clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
             if (!text.isNullOrEmpty()) {
                 recentClipFlow.value = text
                 serviceScope.launch {
@@ -1419,6 +2284,10 @@ class KeyboardIME : BaseKeyboardIME() {
     }
 
     private fun loadClipboardItems() {
+        if (!isDeviceUnlocked()) {
+            clipboardItemsFlow.value = emptyList()
+            return
+        }
         clipboardJob?.cancel()
         clipboardJob = serviceScope.launch {
             clipboardRepository.getClipboardItems().collect { items ->
@@ -1679,6 +2548,69 @@ class KeyboardIME : BaseKeyboardIME() {
             mimeType = mimeType,
             label = description
         )
+    }
+
+    private fun commitBundledRichMedia(asset: RichMediaAsset) {
+        val info = currentInputEditorInfo
+        val mediaDir = File(cacheDir, "rich_media").apply { mkdirs() }
+        val wantsWebpOnly = asset.kind == RichMediaKind.STICKER &&
+            !com.frogobox.appkeyboard.util.KeyboardRichMediaHelper.isMimeTypeSupported(info, asset.mimeType) &&
+            com.frogobox.appkeyboard.util.KeyboardRichMediaHelper.isMimeTypeSupported(info, "image/webp")
+
+        val (targetFile, effectiveMimeType) = if (wantsWebpOnly) {
+            val webpFile = File(mediaDir, "${asset.id}.webp")
+            if (!webpFile.exists() || webpFile.length() == 0L) {
+                runCatching {
+                    assets.open(asset.assetPath).use { input ->
+                        val bitmap = BitmapFactory.decodeStream(input)
+                        if (bitmap != null) {
+                            FileOutputStream(webpFile).use { out ->
+                                @Suppress("DEPRECATION")
+                                val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    Bitmap.CompressFormat.WEBP_LOSSLESS
+                                } else {
+                                    Bitmap.CompressFormat.WEBP
+                                }
+                                bitmap.compress(format, 95, out)
+                            }
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+            webpFile to "image/webp"
+        } else {
+            val outFile = File(mediaDir, asset.fileName)
+            if (!outFile.exists() || outFile.length() == 0L) {
+                runCatching {
+                    assets.open(asset.assetPath).use { input ->
+                        FileOutputStream(outFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                }
+            }
+            outFile to asset.mimeType
+        }
+
+        if (!targetFile.exists() || targetFile.length() == 0L) {
+            android.widget.Toast.makeText(
+                this,
+                "Unable to load media asset",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", targetFile)
+        val committed = commitRichMedia(uri, effectiveMimeType, asset.label)
+        if (!committed) {
+            android.widget.Toast.makeText(
+                this,
+                "This field does not support rich media insertion",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
 }

@@ -1,10 +1,11 @@
 package com.frogobox.appkeyboard.ui.keyboard.root
 
+import android.content.res.Configuration
+import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,16 +19,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Security
@@ -38,20 +51,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import com.frogobox.appkeyboard.R
+import com.frogobox.libkeyboard.ui.emoji.BundledRichMediaCatalog
+import com.frogobox.libkeyboard.ui.emoji.RichMediaAsset
 import com.frogobox.appkeyboard.ai.UoaiConnectionState
 import com.frogobox.appkeyboard.model.AutoTextEntity
 import com.frogobox.appkeyboard.model.ClipboardItem
@@ -161,9 +175,24 @@ fun KeyboardImeRootScreen(
     imeErrorMessage: String? = null,
     onResetImeError: () -> Unit = {},
     isGestureTypingEnabled: Boolean = true,
-    isSwipeShortcutsEnabled: Boolean = true
+    isSwipeShortcutsEnabled: Boolean = true,
+    disabledFeatureIds: Set<String> = emptySet(),
+    isPredictionSuppressed: Boolean = false,
+    inlineSuggestionViews: List<View> = emptyList(),
+    acceptsGif: Boolean = false,
+    acceptsSticker: Boolean = false,
+    onRichMediaClicked: (RichMediaAsset) -> Unit = {},
+    imeNavBarHeightPx: Int = 0
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val topBarHeight = if (isLandscape) 36.dp else 56.dp
+    val numberRowHeight = if (isLandscape) 26.dp else 36.dp
+    val subPanelHeight = if (isLandscape) 148.dp else 270.dp
+    val emojiPanelHeight = if (isLandscape) 148.dp else 260.dp
+    val aiPanelHeight = if (isLandscape) 156.dp else 296.dp
+    val formPanelHeight = if (isLandscape) 120.dp else 240.dp
     val isDarkTheme = remember(themeType, themeBackgroundRes) {
         if (themeType == ThemeType.IMAGE) {
             true
@@ -186,9 +215,25 @@ fun KeyboardImeRootScreen(
         onReset = onResetImeError,
         modifier = modifier
     ) {
+        val systemBarsBottomPx = WindowInsets.systemBars.getBottom(density)
+        val cutoutBottomPx = WindowInsets.displayCutout.getBottom(density)
+        val effectiveBottomInsetDp = with(density) {
+            maxOf(systemBarsBottomPx, cutoutBottomPx, imeNavBarHeightPx).toDp()
+        }
+        val floatingContainerModifier = if (isFloatingMode) {
+            Modifier
+                .windowInsetsPadding(
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Horizontal)
+                )
+                .padding(bottom = effectiveBottomInsetDp)
+        } else {
+            Modifier
+        }
         KeyboardFloatingContainer(
             isFloating = isFloatingMode,
-            onDockKeyboard = onDockFloatingKeyboard
+            onDockKeyboard = onDockFloatingKeyboard,
+            modifier = floatingContainerModifier
         ) {
             Box(
                 modifier = Modifier
@@ -223,11 +268,22 @@ fun KeyboardImeRootScreen(
                     )
                 }
 
-                // 2. Content Column Layer
+                // 2. Content Column Layer (padded above Edge-to-Edge IME NavigationBarFrame & systemBars)
+                val imeInsetsModifier = if (!isFloatingMode) {
+                    Modifier
+                        .windowInsetsPadding(
+                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Horizontal)
+                        )
+                        .padding(bottom = effectiveBottomInsetDp)
+                } else {
+                    Modifier
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .wrapContentHeight()
+                        .then(imeInsetsModifier)
                         .padding(bottom = bottomChinOffsetDp.dp)
                 ) {
                     // Top Bar Area: Animated transition between Feature Header and Candidate Strip
@@ -236,16 +292,36 @@ fun KeyboardImeRootScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(topBarHeight)
                 ) {
                     if (isIncognitoMode) {
                         KeyboardIncognitoBanner(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(56.dp)
+                                .height(topBarHeight)
                         )
+                    } else if (inlineSuggestionViews.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items(inlineSuggestionViews) { suggestionView ->
+                                AndroidView(
+                                    factory = { suggestionView }
+                                )
+                            }
+                        }
                     } else {
-                        val showSuggestions = (isSuggestionVisible && suggestionResult.hasSuggestions()) || (textExpansionMatch != null) || (mathCalculationResult != null)
+                        val showSuggestions = !isPredictionSuppressed && (
+                            (isSuggestionVisible && suggestionResult.hasSuggestions()) ||
+                                (textExpansionMatch != null) ||
+                                (mathCalculationResult != null) ||
+                                !recentClip.isNullOrBlank()
+                            )
 
                         AnimatedContent(
                             targetState = showSuggestions,
@@ -264,17 +340,20 @@ fun KeyboardImeRootScreen(
                                     onCandidateSelected = onCandidateSelected,
                                     onSwitchMenu = onSwitchSuggestionMenu,
                                     onClose = onCloseSuggestion,
-                                    recentClip = null,
+                                    recentClip = if (isPredictionSuppressed) null else recentClip,
                                     onQuickPaste = onQuickPaste,
                                     textExpansionMatch = textExpansionMatch,
                                     onExpansionSelected = onExpansionSelected,
                                     mathCalculationResult = mathCalculationResult,
-                                    onMathResultSelected = onMathResultSelected
+                                    onMathResultSelected = onMathResultSelected,
+                                    barHeight = topBarHeight
                                 )
                             } else if (features.isNotEmpty()) {
                                 KeyboardFeatureHeader(
                                     features = features,
-                                    onFeatureClick = onFeatureClick
+                                    onFeatureClick = onFeatureClick,
+                                    disabledFeatureIds = disabledFeatureIds,
+                                    barHeight = topBarHeight
                                 )
                             }
                         }
@@ -301,11 +380,13 @@ fun KeyboardImeRootScreen(
                                         onNumberRowClick?.invoke(code) ?: onKeyboardActionListener?.onKey(code)
                                     },
                                     isDarkTheme = isDarkTheme,
-                                    textColor = Color(themeTextColor)
+                                    textColor = Color(themeTextColor),
+                                    rowHeight = numberRowHeight
                                 )
                             }
 
-                            if (oneHandedMode == "OFF") {
+                            val effectiveOneHandedMode = if (isLandscape) "OFF" else oneHandedMode
+                            if (effectiveOneHandedMode == "OFF") {
                                 val keyboardModifier = if (isSplitModeEnabled) {
                                     Modifier
                                         .fillMaxWidth()
@@ -324,7 +405,7 @@ fun KeyboardImeRootScreen(
                                     onInit = onMainKeyboardInit,
                                     modifier = keyboardModifier
                                 )
-                            } else if (oneHandedMode == "LEFT") {
+                            } else if (effectiveOneHandedMode == "LEFT") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -401,12 +482,18 @@ fun KeyboardImeRootScreen(
                             onEmojiClicked = onEmojiClicked,
                             onBackClicked = onBackToMain,
                             isLoading = isEmojiLoading,
-                            onDeleteClicked = onDeleteEmoji ?: {}
+                            onDeleteClicked = onDeleteEmoji ?: {},
+                            panelHeight = emojiPanelHeight,
+                            gifItems = BundledRichMediaCatalog.gifs,
+                            stickerItems = BundledRichMediaCatalog.stickers,
+                            acceptsGif = acceptsGif,
+                            acceptsSticker = acceptsSticker,
+                            onRichMediaClicked = onRichMediaClicked
                         )
                     }
 
                     KeyboardPanelState.AUTO_TEXT -> {
-                        Box(modifier = Modifier.fillMaxWidth().height(270.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth().height(subPanelHeight)) {
                             AutoTextKeyboardScreen(
                                 autoTextList = autoTextList,
                                 onCommitText = onCommitText,
@@ -426,7 +513,7 @@ fun KeyboardImeRootScreen(
                         val category = panel.templateFeatureType?.let {
                             com.frogobox.appkeyboard.ui.keyboard.autotext.AutoTextCategory.fromFeatureType(it)
                         } ?: com.frogobox.appkeyboard.ui.keyboard.autotext.AutoTextCategory.GAME
-                        Box(modifier = Modifier.fillMaxWidth().height(270.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth().height(subPanelHeight)) {
                             AutoTextKeyboardScreen(
                                 autoTextList = autoTextList,
                                 onCommitText = onCommitText,
@@ -446,7 +533,7 @@ fun KeyboardImeRootScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(240.dp)
+                                    .height(formPanelHeight)
                             ) {
                                 FormKeyboardScreen(
                                     onCommitText = onCommitText,
@@ -474,7 +561,8 @@ fun KeyboardImeRootScreen(
                             onClearHistory = onClearClipboardHistory,
                             onBackClick = onBackToMain,
                             isAlwaysShow = (alwaysShowFeatureId == com.frogobox.appkeyboard.model.KeyboardFeatureType.CLIPBOARD.id),
-                            onToggleAlwaysShow = onToggleAlwaysShowFeature?.let { cb -> { cb(com.frogobox.appkeyboard.model.KeyboardFeatureType.CLIPBOARD.id) } }
+                            onToggleAlwaysShow = onToggleAlwaysShowFeature?.let { cb -> { cb(com.frogobox.appkeyboard.model.KeyboardFeatureType.CLIPBOARD.id) } },
+                            panelHeight = subPanelHeight
                         )
                     }
 
@@ -484,7 +572,8 @@ fun KeyboardImeRootScreen(
                             onAction = onTextEditAction,
                             onBackClick = onBackToMain,
                             isAlwaysShow = (alwaysShowFeatureId == com.frogobox.appkeyboard.model.KeyboardFeatureType.TEXT_EDIT.id),
-                            onToggleAlwaysShow = onToggleAlwaysShowFeature?.let { cb -> { cb(com.frogobox.appkeyboard.model.KeyboardFeatureType.TEXT_EDIT.id) } }
+                            onToggleAlwaysShow = onToggleAlwaysShowFeature?.let { cb -> { cb(com.frogobox.appkeyboard.model.KeyboardFeatureType.TEXT_EDIT.id) } },
+                            panelHeight = subPanelHeight
                         )
                     }
 
@@ -507,7 +596,8 @@ fun KeyboardImeRootScreen(
                             onConnectProvider = onConnectAiProvider,
                             onOpenProvider = onOpenAiProvider,
                             onInstallProvider = onInstallAiProvider,
-                            onRefreshProvider = onRefreshAiProvider
+                            onRefreshProvider = onRefreshAiProvider,
+                            panelHeight = aiPanelHeight
                         )
                     }
                 }
@@ -562,7 +652,7 @@ fun KeyboardIncognitoBanner(
         ) {
             Icon(
                 imageVector = Icons.Default.Security,
-                contentDescription = "Mode Pribadi (Incognito)",
+                contentDescription = stringResource(id = R.string.incognito_banner_desc),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )

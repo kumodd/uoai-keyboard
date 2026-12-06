@@ -1,0 +1,19 @@
+<resources>
+
+    <!-- Compact Landscape Keyboard Dimensions (<= 50% screen height) -->
+    <dimen name="key_height">26dp</dimen>
+    <dimen name="key_margin">2dp</dimen>
+    <dimen name="key_normal_radius">8dp</dimen>
+    <dimen name="key_action_radius">12dp</dimen>
+    <dimen name="top_small_number_margin_width">8dp</dimen>
+    <dimen name="top_small_number_margin_height">11dp</dimen>
+
+    <dimen name="popup_max_move_distance">48dp</dimen>
+    <dimen name="vertical_correction">-6dp</dimen>
+
+    <!-- Compact Landscape Text Size -->
+    <dimen name="keyboard_text_size">18sp</dimen>
+    <dimen name="preview_text_size">22sp</dimen>
+    <dimen name="label_text_size">13sp</dimen>
+
+</resources>

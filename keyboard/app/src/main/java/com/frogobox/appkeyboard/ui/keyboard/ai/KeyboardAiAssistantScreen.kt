@@ -52,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.frogobox.appkeyboard.R
@@ -84,7 +85,8 @@ fun KeyboardAiAssistantScreen(
     onConnectProvider: () -> Unit = {},
     onOpenProvider: () -> Unit = {},
     onInstallProvider: () -> Unit = {},
-    onRefreshProvider: () -> Unit = {}
+    onRefreshProvider: () -> Unit = {},
+    panelHeight: Dp = 296.dp
 ) {
     val sourceText = remember(initialText) { initialText.trim() }
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
@@ -99,7 +101,7 @@ fun KeyboardAiAssistantScreen(
     }
 
     val fallbackOutput = remember(sourceText, selectedMode) {
-        if (sourceText.isBlank()) "" else AiTextTransformer.transform(sourceText, selectedMode.fallbackTone)
+        if (sourceText.isBlank()) "" else AiTextTransformer.transformForMode(sourceText, selectedMode)
     }
 
     val usingLlm = isProviderConnected && !isIncognito && !useLocalFallback
@@ -111,7 +113,7 @@ fun KeyboardAiAssistantScreen(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(296.dp),
+            .height(panelHeight),
         color = MaterialTheme.colorScheme.surface
     ) {
         Column(

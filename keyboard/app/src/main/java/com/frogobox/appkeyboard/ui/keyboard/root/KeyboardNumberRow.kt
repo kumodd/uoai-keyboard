@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -36,7 +37,8 @@ fun KeyboardNumberRow(
     modifier: Modifier = Modifier,
     isDarkTheme: Boolean = false,
     textColor: Color? = null,
-    backgroundColor: Color? = null
+    backgroundColor: Color? = null,
+    rowHeight: Dp = 36.dp
 ) {
     val numbers = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
     val defaultKeyBg = backgroundColor ?: if (isDarkTheme) {
@@ -49,7 +51,7 @@ fun KeyboardNumberRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(rowHeight)
             .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),

@@ -72,7 +72,9 @@ class VoiceTypingHelper(
         }
 
         try {
-            stopListening()
+            try {
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {}
             ensureRecognizer()
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -83,8 +85,8 @@ class VoiceTypingHelper(
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
 
-            speechRecognizer?.startListening(intent)
             updateState(State.INITIALIZING)
+            speechRecognizer?.startListening(intent)
             return true
         } catch (e: Exception) {
             notifyError("Failed to start voice typing: ${e.localizedMessage}")
@@ -93,11 +95,25 @@ class VoiceTypingHelper(
     }
 
     /**
-     * Stops the active listening session.
+     * Signals the recognizer to finish capturing speech and finalize any pending transcription.
+     */
+    fun finishListening() {
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {
+        }
+        if (currentState == State.LISTENING || currentState == State.INITIALIZING) {
+            updateState(State.PROCESSING)
+        }
+        onRmsChanged?.invoke(0f)
+    }
+
+    /**
+     * Cancels and resets the active listening session immediately.
      */
     fun stopListening() {
         try {
-            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
         } catch (_: Exception) {
         }
         updateState(State.IDLE)
@@ -160,6 +176,9 @@ class VoiceTypingHelper(
             }
 
             override fun onError(error: Int) {
+                try {
+                    speechRecognizer?.cancel()
+                } catch (_: Exception) {}
                 val errorMsg = when (error) {
                     SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
                     SpeechRecognizer.ERROR_CLIENT -> "Speech recognition client error."
@@ -170,6 +189,8 @@ class VoiceTypingHelper(
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech service is busy."
                     SpeechRecognizer.ERROR_SERVER -> "Voice server error."
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech input timed out."
+                    12 -> "Selected speech language is not supported."
+                    13 -> "Offline voice recognition pack is unavailable."
                     else -> "Speech recognition error (code: $error)."
                 }
                 notifyError(errorMsg)

@@ -81,7 +81,7 @@ object ClipboardSecurityGuard {
             }
         } else {
             // Generic token masking
-            "🔒 [Data Sensitif Dilindungi]"
+            "🔒 [Sensitive Data Protected]"
         }
     }
 }

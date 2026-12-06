@@ -95,7 +95,7 @@ class TemplateTextViewModel @Inject constructor(
             val normalizedKey = TemplateCategoryType.fromKey(category).key
             val success = repository.updateTemplate(id, normalizedKey, text.trim())
             if (success) {
-                _eventMessage.value = "Template berhasil diperbarui"
+                _eventMessage.value = "Template updated"
             } else {
                 _eventMessage.value = "Failed to update template"
             }
@@ -106,7 +106,7 @@ class TemplateTextViewModel @Inject constructor(
         viewModelScope.launch {
             val success = repository.deleteTemplate(id)
             if (success) {
-                _eventMessage.value = "Template berhasil dihapus"
+                _eventMessage.value = "Template deleted"
             } else {
                 _eventMessage.value = "Failed to delete template"
             }

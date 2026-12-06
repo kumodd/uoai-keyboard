@@ -1,0 +1,11 @@
+<resources>
+    <string name="keycode_delete">Hapus</string>
+    <string name="keycode_mode_change">Ubah jenis papan ketik</string>
+    <string name="keycode_shift">Shift</string>
+    <string name="keycode_enter">Enter</string>
+
+    <string name="back">Kembali</string>
+    <string name="emojis">Emoji</string>
+    <string name="emoji_not_found_query">Emoji tidak ditemukan untuk \"%1$s\"</string>
+    <string name="emoji_found_count">%1$d emoji ditemukan</string>
+</resources>

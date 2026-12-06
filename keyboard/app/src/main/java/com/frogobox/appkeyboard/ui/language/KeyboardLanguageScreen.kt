@@ -3,6 +3,8 @@ package com.frogobox.appkeyboard.ui.language
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,12 +49,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.frogobox.appkeyboard.R
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoKeyboardTheme
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoPrimary
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoStatusSuccess
@@ -65,7 +69,9 @@ fun KeyboardLanguageScreen(
     onApplyLanguage: (KeyboardLanguage) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeLanguageXml: Int = 0
+    activeLanguageXml: Int = 0,
+    defaultWrittenLanguage: com.frogobox.appkeyboard.voice.WrittenLanguage = com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO,
+    onSelectDefaultWrittenLanguage: (com.frogobox.appkeyboard.voice.WrittenLanguage) -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedLanguageForDialog by remember { mutableStateOf<KeyboardLanguage?>(null) }
@@ -117,6 +123,78 @@ fun KeyboardLanguageScreen(
                     ActiveLanguageHeroCard(
                         language = activeLanguage
                     )
+                }
+            }
+
+            // 1B. Default Written Language Card (Voice Typing & AI output language, e.g. Hinglish)
+            if (searchQuery.isBlank()) {
+                item(key = "default_written_language_card") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Default Written Language (Voice & AI)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${defaultWrittenLanguage.emoji} ${defaultWrittenLanguage.shortLabel}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = defaultWrittenLanguage.examplePreview,
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                com.frogobox.appkeyboard.voice.WrittenLanguage.entries.forEach { lang ->
+                                    val selected = lang == defaultWrittenLanguage
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { onSelectDefaultWrittenLanguage(lang) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "${lang.emoji} ${lang.shortLabel}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -264,7 +342,7 @@ fun KeyboardLanguageScreen(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Terapkan Layout",
+                        text = stringResource(id = R.string.language_apply_layout),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -347,7 +425,7 @@ private fun ActiveLanguageHeroCard(
                                 .background(FrogoStatusSuccess)
                         )
                         Text(
-                            text = "LAYOUT AKTIF",
+                            text = stringResource(id = R.string.language_active_badge),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
@@ -358,7 +436,7 @@ private fun ActiveLanguageHeroCard(
                 }
 
                 Text(
-                    text = "Input Default",
+                    text = stringResource(id = R.string.language_default_input),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -506,7 +584,11 @@ private fun SearchAndFilterHeader(
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Text(
-                    text = if (query.isBlank()) "$totalLanguages bahasa" else "$filteredCount ditemukan",
+                    text = if (query.isBlank()) {
+                        stringResource(id = R.string.language_count_format, totalLanguages)
+                    } else {
+                        stringResource(id = R.string.language_found_format, filteredCount)
+                    },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Medium
                     ),

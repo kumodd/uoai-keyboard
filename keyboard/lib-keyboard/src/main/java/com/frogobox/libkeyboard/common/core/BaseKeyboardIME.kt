@@ -36,6 +36,7 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
         const val KEYBOARD_SYMBOLS = 1
         const val KEYBOARD_SYMBOLS_SHIFT = 2
         const val KEYBOARD_NUMBER = 3
+        const val KEYBOARD_PHONE = 4
     }
 
     var keyboard: ItemMainKeyboard? = null
@@ -69,7 +70,7 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
 
     override fun onInitializeInterface() {
         super.onInitializeInterface()
-        keyboard = ItemMainKeyboard(this, getKeyboardLayoutXML(), enterKeyType)
+        keyboard = ItemMainKeyboard(this, getKeyboardLayoutXML(), enterKeyType, getHeightMultiplier())
     }
 
     override fun onCreateInputView(): View {
@@ -89,22 +90,30 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
         inputTypeClass = attribute.inputType and TYPE_MASK_CLASS
         enterKeyType = attribute.imeOptions and (IME_MASK_ACTION or IME_FLAG_NO_ENTER_ACTION)
 
+        val forceAscii = (attribute.imeOptions and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
         val keyboardXml = when (inputTypeClass) {
             TYPE_CLASS_NUMBER -> {
                 keyboardMode = KEYBOARD_NUMBER
                 R.xml.keys_number
             }
 
-            TYPE_CLASS_DATETIME, TYPE_CLASS_PHONE -> {
+            TYPE_CLASS_PHONE -> {
+                keyboardMode = KEYBOARD_PHONE
+                R.xml.keys_phone
+            }
+
+            TYPE_CLASS_DATETIME -> {
                 keyboardMode = KEYBOARD_SYMBOLS
                 R.xml.keys_symbols
             }
             else -> {
                 keyboardMode = KEYBOARD_LETTERS
-                getKeyboardLayoutXML()
+                if (forceAscii) getAsciiKeyboardLayoutXML() else getKeyboardLayoutXML()
             }
         }
-        keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType)
+        keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType, getHeightMultiplier()).apply {
+            configureForInputType(attribute.inputType)
+        }
         initialSetupKeyboard()
 
         initCurrentInputConnection()
@@ -119,12 +128,21 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
     override fun onActionUp() {
         if (switchToLetters) {
             keyboardMode = KEYBOARD_LETTERS
-            keyboard = ItemMainKeyboard(this, getKeyboardLayoutXML(), enterKeyType)
-
             val editorInfo = currentInputEditorInfo
-            if (editorInfo != null && editorInfo.inputType != InputType.TYPE_NULL && keyboard?.mShiftState != SHIFT_ON_PERMANENT) {
-                if (currentInputConnection?.getCursorCapsMode(editorInfo.inputType) != 0) {
-                    keyboard?.setShifted(SHIFT_ON_ONE_CHAR)
+            val forceAscii = ((editorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
+            val xml = if (forceAscii) getAsciiKeyboardLayoutXML() else getKeyboardLayoutXML()
+            keyboard = ItemMainKeyboard(this, xml, enterKeyType, getHeightMultiplier()).apply {
+                configureForInputType(editorInfo?.inputType ?: 0)
+            }
+
+            if (editorInfo != null && editorInfo.inputType != InputType.TYPE_NULL) {
+                val isCapChars = (editorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0
+                if (isCapChars) {
+                    keyboard?.setShifted(SHIFT_ON_PERMANENT)
+                } else if (keyboard?.mShiftState != SHIFT_ON_PERMANENT) {
+                    if (currentInputConnection?.getCursorCapsMode(editorInfo.inputType) != 0) {
+                        keyboard?.setShifted(SHIFT_ON_ONE_CHAR)
+                    }
                 }
             }
 
@@ -203,10 +221,18 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
     override fun updateShiftKeyState() {
         if (keyboardMode == KEYBOARD_LETTERS) {
             val editorInfo = currentInputEditorInfo
-            if (editorInfo != null && editorInfo.inputType != InputType.TYPE_NULL && keyboard?.mShiftState != SHIFT_ON_PERMANENT) {
-                if (currentInputConnection?.getCursorCapsMode(editorInfo.inputType) != 0) {
-                    keyboard?.setShifted(SHIFT_ON_ONE_CHAR)
-                    invalidateAllKeys()
+            if (editorInfo != null && editorInfo.inputType != InputType.TYPE_NULL) {
+                val isCapCharacters = (editorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0
+                if (isCapCharacters) {
+                    if (keyboard?.mShiftState != SHIFT_ON_PERMANENT) {
+                        keyboard?.setShifted(SHIFT_ON_PERMANENT)
+                        invalidateAllKeys()
+                    }
+                } else if (keyboard?.mShiftState != SHIFT_ON_PERMANENT) {
+                    if (currentInputConnection?.getCursorCapsMode(editorInfo.inputType) != 0) {
+                        keyboard?.setShifted(SHIFT_ON_ONE_CHAR)
+                        invalidateAllKeys()
+                    }
                 }
             }
         }
@@ -259,7 +285,7 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
                         keyboardMode = KEYBOARD_SYMBOLS
                         R.xml.keys_symbols
                     }
-                    keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType)
+                    keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType, getHeightMultiplier())
                     initialSetupKeyboard()
                 }
                 invalidateAllKeys()
@@ -280,14 +306,18 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
             }
             ItemMainKeyboard.KEYCODE_MODE_CHANGE -> {
                 lastSpacePressTS = 0L
+                val editorInfo = currentInputEditorInfo
+                val forceAscii = ((editorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_FORCE_ASCII) != 0
                 val keyboardXml = if (keyboardMode == KEYBOARD_LETTERS) {
                     keyboardMode = KEYBOARD_SYMBOLS
                     R.xml.keys_symbols
                 } else {
                     keyboardMode = KEYBOARD_LETTERS
-                    getKeyboardLayoutXML()
+                    if (forceAscii) getAsciiKeyboardLayoutXML() else getKeyboardLayoutXML()
                 }
-                keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType)
+                keyboard = ItemMainKeyboard(this, keyboardXml, enterKeyType, getHeightMultiplier()).apply {
+                    configureForInputType(editorInfo?.inputType ?: 0)
+                }
                 initialSetupKeyboard()
             }
             ItemMainKeyboard.KEYCODE_EMOJI -> {
@@ -343,8 +373,10 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
 
                 if (code == ItemMainKeyboard.KEYCODE_SPACE) {
                     val now = System.currentTimeMillis()
-                    // Gboard behavior: Double tap space -> insert ". " and auto-shift
-                    if (keyboardMode == KEYBOARD_LETTERS && (now - lastSpacePressTS) < DOUBLE_SPACE_PERIOD_TIMEOUT) {
+                    // Gboard behavior: Double tap space -> insert ". " and auto-shift (skip on no-suggestions/sensitive/email/URI)
+                    if (keyboardMode == KEYBOARD_LETTERS &&
+                        shouldAllowDoubleSpacePeriod() &&
+                        (now - lastSpacePressTS) < DOUBLE_SPACE_PERIOD_TIMEOUT) {
                         val textBefore = inputConnection.getTextBeforeCursor(2, 0)
                         if (textBefore != null && textBefore.length >= 1 && textBefore.endsWith(" ") && !textBefore.endsWith(". ")) {
                             inputConnection.deleteSurroundingText(1, 0)
@@ -448,6 +480,29 @@ abstract class BaseKeyboardIME : InputMethodService(), OnKeyboardActionListener,
 
     override fun getKeyboardLayoutXML(): Int {
         return R.xml.keys_letters_qwerty
+    }
+
+    open fun getAsciiKeyboardLayoutXML(): Int {
+        return R.xml.keys_letters_qwerty
+    }
+
+    open fun getHeightMultiplier(): Float {
+        return 1f
+    }
+
+    open fun shouldAllowDoubleSpacePeriod(): Boolean {
+        val info = currentInputEditorInfo ?: return true
+        val inputType = info.inputType
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        if (inputClass != InputType.TYPE_CLASS_TEXT) return false
+        if ((inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) return false
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI
     }
 
 }

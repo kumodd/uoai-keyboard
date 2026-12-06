@@ -39,8 +39,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.frogobox.appkeyboard.R
 import com.frogobox.appkeyboard.ai.UoaiConnectionState
+import com.frogobox.appkeyboard.ai.UoaiPromptEngine
+import com.frogobox.appkeyboard.services.KeyboardUtil
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoKeyboardTheme
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoPrimary
 import com.frogobox.appkeyboard.ui.theme.compose.FrogoStatusFailed
@@ -109,6 +113,24 @@ fun MainScreen(
     modifier: Modifier = Modifier,
     hasMicPermission: Boolean = false,
     onRequestMicPermission: () -> Unit = {},
+    appUsageMode: KeyboardUtil.AppUsageMode = KeyboardUtil.AppUsageMode.BOTH,
+    onSelectUsageMode: (KeyboardUtil.AppUsageMode) -> Unit = {},
+    hasOverlayPermission: Boolean = false,
+    hasAccessibilityPermission: Boolean = false,
+    onRequestAccessibilityPermission: () -> Unit = {},
+    isOverlayEnabled: Boolean = false,
+    isOverlayRunning: Boolean = false,
+    onToggleFloatingOverlay: (Boolean) -> Unit = {},
+    onRequestOverlayPermission: () -> Unit = {},
+    onOpenFloatingVoiceTonePicker: () -> Unit = {},
+    voiceWritingTone: UoaiPromptEngine.VoiceWritingTone = UoaiPromptEngine.VoiceWritingTone.FRIENDLY,
+    onSelectVoiceWritingTone: (UoaiPromptEngine.VoiceWritingTone) -> Unit = {},
+    voiceCustomInstruction: String = "",
+    onChangeVoiceCustomInstruction: (String) -> Unit = {},
+    defaultWrittenLanguage: com.frogobox.appkeyboard.voice.WrittenLanguage = com.frogobox.appkeyboard.voice.WrittenLanguage.AUTO,
+    onSelectDefaultWrittenLanguage: (com.frogobox.appkeyboard.voice.WrittenLanguage) -> Unit = {},
+    asrEngineStatusLabel: String = "Gemma 4 Audio / Device ASR",
+    onResetOnboarding: () -> Unit = {},
     aiConnectionState: UoaiConnectionState? = null,
     aiNotice: String? = null,
     onApproveAiProvider: () -> Unit = {},
@@ -186,6 +208,42 @@ fun MainScreen(
                 onOpenProvider = onOpenAiProvider,
                 onInstallProvider = onInstallAiProvider,
                 onRefresh = onRefreshAiProvider
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 3B. App Experience Mode & Onboarding Reset
+            AppUsageModeCard(
+                activeMode = appUsageMode,
+                onSelectMode = onSelectUsageMode,
+                onResetOnboarding = onResetOnboarding
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 3C. Floating AI Voice-to-Text Assistant Card
+            FloatingVoiceAssistantCard(
+                hasOverlayPermission = hasOverlayPermission,
+                hasAccessibilityPermission = hasAccessibilityPermission,
+                isOverlayEnabled = isOverlayEnabled,
+                isOverlayRunning = isOverlayRunning,
+                onToggleOverlay = onToggleFloatingOverlay,
+                onRequestOverlayPermission = onRequestOverlayPermission,
+                onRequestAccessibilityPermission = onRequestAccessibilityPermission,
+                onOpenTonePicker = onOpenFloatingVoiceTonePicker,
+                selectedTone = voiceWritingTone,
+                onSelectTone = onSelectVoiceWritingTone,
+                customInstruction = voiceCustomInstruction,
+                onChangeCustomInstruction = onChangeVoiceCustomInstruction,
+                asrStatusLabel = asrEngineStatusLabel
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 3D. Default Written Language (Voice & AI Output Script, incl. Hinglish)
+            DefaultWrittenLanguageCard(
+                selectedLanguage = defaultWrittenLanguage,
+                onSelectLanguage = onSelectDefaultWrittenLanguage
             )
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -1064,6 +1122,439 @@ private data class Quintuple<A, B, C, D, E>(
     val fourth: D,
     val fifth: E
 )
+
+@Composable
+private fun AppUsageModeCard(
+    activeMode: KeyboardUtil.AppUsageMode,
+    onSelectMode: (KeyboardUtil.AppUsageMode) -> Unit,
+    onResetOnboarding: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Experience Mode",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = activeMode.subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                KeyboardUtil.AppUsageMode.entries.forEach { mode ->
+                    val selected = mode == activeMode
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectMode(mode) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        border = if (selected) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = mode.title,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = onResetOnboarding,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(34.dp)
+            ) {
+                Text(
+                    text = "Reset Onboarding & Preferences",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingVoiceAssistantCard(
+    hasOverlayPermission: Boolean,
+    hasAccessibilityPermission: Boolean,
+    isOverlayEnabled: Boolean,
+    isOverlayRunning: Boolean,
+    onToggleOverlay: (Boolean) -> Unit,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestAccessibilityPermission: () -> Unit,
+    onOpenTonePicker: () -> Unit,
+    selectedTone: UoaiPromptEngine.VoiceWritingTone,
+    onSelectTone: (UoaiPromptEngine.VoiceWritingTone) -> Unit,
+    customInstruction: String,
+    onChangeCustomInstruction: (String) -> Unit,
+    asrStatusLabel: String
+) {
+    val badgeText = when {
+        isOverlayRunning -> "ACTIVE"
+        !hasOverlayPermission -> "PERMISSION"
+        isOverlayEnabled -> "READY"
+        else -> "OFF"
+    }
+    val badgeColor = when {
+        isOverlayRunning -> FrogoStatusSuccess
+        !hasOverlayPermission -> FrogoStatusWarning
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Floating AI Voice",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = badgeColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Appears automatically when any text field is active/open. Tap to speak, enhance with AI tone, and insert at cursor.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Switch(
+                    checked = isOverlayEnabled && hasOverlayPermission,
+                    onCheckedChange = onToggleOverlay
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // ASR & Field Auto-Detection status pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = "🎙️ $asrStatusLabel",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasAccessibilityPermission) {
+                        FrogoStatusSuccess.copy(alpha = 0.14f)
+                    } else {
+                        FrogoStatusWarning.copy(alpha = 0.16f)
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onRequestAccessibilityPermission() }
+                ) {
+                    Text(
+                        text = if (hasAccessibilityPermission) "Auto-Detect Fields ✓" else "Enable Field Detection",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasAccessibilityPermission) FrogoStatusSuccess else FrogoStatusWarning,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Voice Writing Tone",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                UoaiPromptEngine.VoiceWritingTone.entries.forEach { tone ->
+                    val selected = tone == selectedTone
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectTone(tone) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
+                    ) {
+                        Text(
+                            text = "${tone.emoji} ${tone.title}",
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            if (selectedTone == UoaiPromptEngine.VoiceWritingTone.CUSTOM) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = customInstruction,
+                    onValueChange = onChangeCustomInstruction,
+                    label = { Text("Custom tone instruction", fontSize = 11.5.sp) },
+                    placeholder = { Text("e.g. Short bullet update, keep polite", fontSize = 11.5.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!hasAccessibilityPermission) {
+                    OutlinedButton(
+                        onClick = onRequestAccessibilityPermission,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Field Auto-Detect",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (!hasOverlayPermission) {
+                    Button(
+                        onClick = onRequestOverlayPermission,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Allow Overlay",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onOpenTonePicker,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Voice Tone Bar",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultWrittenLanguageCard(
+    selectedLanguage: com.frogobox.appkeyboard.voice.WrittenLanguage,
+    onSelectLanguage: (com.frogobox.appkeyboard.voice.WrittenLanguage) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Default Written Language",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Choose how Voice Typing & AI write text (e.g. Hinglish writes Hindi phonetics using English letters).",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "${selectedLanguage.emoji} ${selectedLanguage.shortLabel}",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                com.frogobox.appkeyboard.voice.WrittenLanguage.entries.forEach { lang ->
+                    val isSelected = lang == selectedLanguage
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectLanguage(lang) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        },
+                        border = if (isSelected) {
+                            null
+                        } else {
+                            BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    ) {
+                        Text(
+                            text = "${lang.emoji} ${lang.shortLabel}",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    Text(
+                        text = selectedLanguage.displayName,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = selectedLanguage.examplePreview,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Preview(name = "Light Mode - Active", showBackground = true)
 @Composable

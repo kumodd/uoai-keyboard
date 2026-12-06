@@ -69,15 +69,15 @@ fun KeyboardVoiceListeningBanner(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(50.dp)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         shape = RoundedCornerShape(12.dp),
         color = if (errorMessage != null) {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.95f)
+            MaterialTheme.colorScheme.errorContainer
         } else {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
+            MaterialTheme.colorScheme.primaryContainer
         },
-        shadowElevation = 3.dp
+        shadowElevation = 2.dp
     ) {
         Row(
             modifier = Modifier
@@ -158,8 +158,8 @@ fun KeyboardVoiceListeningBanner(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Stop / Done Action Button
-            if (isListening && errorMessage == null) {
+            // Stop / Cancel Action Controls
+            if (errorMessage == null) {
                 Surface(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
@@ -168,29 +168,29 @@ fun KeyboardVoiceListeningBanner(
                     color = MaterialTheme.colorScheme.primary
                 ) {
                     Text(
-                        text = "Done",
+                        text = if (isListening) "Stop" else "Done",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
-            } else {
-                IconButton(
-                    onClick = onCloseClick,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = if (errorMessage != null) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            IconButton(
+                onClick = onCloseClick,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = if (errorMessage != null) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
